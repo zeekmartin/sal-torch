@@ -173,6 +173,25 @@ see wave 1 below.
     tolerances instead of values: a tolerance is a published claim too, and
     an unmeasured one decides verdicts while looking like rigour.
 
+14. **Never submit a cell with hand-typed `sbatch` arguments. Every
+    submission goes through its submitter.** The submitter reads the
+    **declared** configuration — the learning rate, the corpus, the rank
+    count, the output root — and runs the free checks before anything is
+    paid for. A hand-written command line restates that configuration
+    from memory, and a restated constant is a constant that can differ
+    from the declaration while looking right. Measured: three 7B control
+    cells were submitted by hand with `--lr 3.75e-06` where the declared
+    rate for that model is `4.285714285714286e-06`, so they would have
+    trained a model that was not the control the atlas measured and
+    saved it under that name. They were caught at 25 seconds by reading
+    the declaration afterwards, which is luck rather than process — the
+    same typo in the corpus path or the seed list would have produced a
+    plausible number instead of a cancelled job. **If no submitter
+    covers a case, write or extend one first**; that is cheaper than one
+    paid cell, and the free checks come with it. This is the free-checks
+    rule turned on the submission itself: the command line is a claim
+    about what was run, and typing it by hand makes it an unverified one.
+
 ## The validated mechanism (source of truth: reference research code)
 
 These details were reconciled against the canonical reference implementation
