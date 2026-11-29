@@ -192,6 +192,27 @@ see wave 1 below.
     rule turned on the submission itself: the command line is a claim
     about what was run, and typing it by hand makes it an unverified one.
 
+15. **No background waiters or polling loops on the user's machine.
+    Read job state once, when the user writes.** A single `squeue` or
+    `sacct` read per turn, on the cluster, and nothing that sits in a
+    loop locally. Long waits belong **cluster-side** --
+    `--dependency=afterok:<id>` is what chains work that must follow
+    work -- never in a shell on the development box.
+
+    Measured: the waiters cost more than they returned. The machine ran
+    critically low on memory repeatedly and Claude Code reaped the
+    background shells, so several reads were lost anyway; one waiter
+    timed out while three jobs were still PENDING and reported nothing;
+    one died on its own quoting. None of it moved a job forward, because
+    a job's progress does not depend on being watched. The loops also
+    kept the session busy between the user's messages, which is the
+    thing they were supposed to avoid.
+
+    So: submit, say what was submitted, and read the state on the next
+    message. If a step genuinely must not start before another
+    finishes, express that to the scheduler as a dependency, where it
+    costs nothing and survives a reboot.
+
 ## The validated mechanism (source of truth: reference research code)
 
 These details were reconciled against the canonical reference implementation
