@@ -988,6 +988,27 @@ sal-torch on the target device.
 - **Batch optimization**: resolve the padding overhead identified in v0.4.0
   (batched inference slower than single-sample on short texts). Fixed shapes +
   dynamic batching + sequence bucketing.
+- **The lint covers `sal/` and `tests/` only**, which are the two
+  directories where almost nothing changes, while `experiments/`,
+  `scripts/` and `examples/` hold every driver, prototype and published
+  example. Measured 2026-12-01: **31 errors sit in those three
+  directories**, none of them dangerous, which is the point. The one
+  worth naming is three repeated dictionary keys in
+  `scripts/run_jepa_sal.py`'s record payload (`dataset`, `batch_size`,
+  `vram_gb`): Python keeps the last value, all three were checked and in
+  each case the surviving value is the correct one, so no published
+  figure is affected, but a repeated key in a record writer is a value
+  silently discarded and the next one may not be harmless.
+
+  The reason this is a v0.8.0 item rather than a cleanup is what the
+  narrow scope cost elsewhere. A red lint fails a CI job **before the
+  tests run**, so a lint error hides every test result behind it; a
+  sibling repository's CI stayed red for two days on two lint errors, and
+  fixing them revealed two broken tests that had been invisible the whole
+  time. **A red lint is a run that tested nothing**, not a run that found
+  one problem. Fix: widen the scope to `sal/ tests/ experiments/ scripts/
+  examples/` and clear what it finds, in one change, so the widening
+  cannot be mistaken for a regression in the code it newly covers.
 
 ### sal-torch-pro: the commercial extension
 
