@@ -3,3 +3,19 @@
 # "bad interpreter: /usr/bin/env bash^M", which reads like a missing bash
 # rather than a line-ending problem.
 *.sh text eol=lf
+
+# Python sources keep LF endings. Releases are published by CI on tag, which
+# builds on Linux, so a Windows working tree that smudges to CRLF produced a
+# wheel whose members differed from the published one for the same code: for
+# v0.8.0, 21 of 28 members differed, in line endings only. The index was
+# already LF; this makes the working tree match it, and a local build then
+# agrees with the CI build on every member.
+#
+# It does NOT make the two digests equal, and that was measured rather than
+# assumed: with this rule in place every one of the 28 members is
+# byte-identical, the member order, sizes and compression all agree, and the
+# archives still differ in the zip header's `create_system` byte, which
+# records the building OS (3 = Unix on CI, 0 = Windows here). Byte-identity
+# across operating systems is not reachable this way. What is reachable is
+# testing the CI-built artifact itself rather than a local rebuild of it.
+*.py text eol=lf
