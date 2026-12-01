@@ -69,11 +69,26 @@ def test_pipeline_compress_masked_keeps_size(pipe):
 
 
 def test_pipeline_quantize_stage(pipe):
+    """`auto` resolves to the simulated round trip as of v0.8.0.
+
+    This asserted `size_mb` fell, which was true because `auto` fell through
+    to `torch.ao` dynamic INT8 -- the backend that costs +2.8469 nats on a
+    decoder against +0.0045 for the grouped simulation. The round trip buys
+    no bytes, so the stage is recorded as ZEROED rather than removed and the
+    report refuses to call it a size reduction.
+    """
     pipe.compress(pruning=None, quantization="int8")
     report = pipe.validate()
     assert len(report.stages) == 2
-    assert report.last.size_mb < report.first.size_mb
     assert "quantized" in report.last.name
+    info = report.compression["quantization"]
+    if info.get("simulated"):
+        assert report.last.size_mb == pytest.approx(report.first.size_mb)
+        assert report.masked_only is True
+        assert report.size_claim.startswith("no size reduction")
+        assert "no speedup, by construction" in report.speed_claim
+    else:
+        assert report.last.size_mb < report.first.size_mb
 
 
 def test_full_pipeline(tiny_model, tmp_path):

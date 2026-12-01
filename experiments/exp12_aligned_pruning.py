@@ -108,7 +108,7 @@ def random_heads(num_layers, num_heads, count, seed, uniform=False):
     """
     rng = random.Random(seed)
     if not uniform:
-        allh = [(l, h) for l in range(num_layers) for h in range(num_heads)]
+        allh = [(li, h) for li in range(num_layers) for h in range(num_heads)]
         return sorted(rng.sample(allh, count))
     per, extra = divmod(count, num_layers)
     bonus = set(rng.sample(range(num_layers), extra))

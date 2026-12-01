@@ -65,7 +65,6 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import os
 import statistics
 import sys
 import time
@@ -335,7 +334,7 @@ def main(argv=None):
                     "without it.")
             payload["sal_pruned_heads"] = [list(h) for h in aligned]
             payload["sal_pruned_count"] = len(aligned)
-            per_layer = [sum(1 for l, _ in aligned if l == li)
+            per_layer = [sum(1 for lyr, _ in aligned if lyr == li)
                          for li in range(cfg.num_layers)]
             payload["sal_pruned_per_layer"] = per_layer
             payload["sal_set_is_uniform"] = len(set(per_layer)) == 1

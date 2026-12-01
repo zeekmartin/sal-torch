@@ -210,7 +210,7 @@ def main(argv=None):
         P.log(f"    {'dense':22s} {fmt(cell['dense'])}")
         dense_acc = cell["dense"]["accuracy"]
 
-        def add(tag, pairs, note=""):
+        def add(tag, pairs, note="", model=model):
             small = slice_heads(copy.deepcopy(model), pairs).eval().to(device)
             entry = score(small, val_split, device, use_amp, args.skip_int4)
             entry.update(heads=len(pairs), head_set=as_pairs(pairs),

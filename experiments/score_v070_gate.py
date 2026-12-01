@@ -49,7 +49,7 @@ DEFAULT_FLOOR_ARCHIVE = ("results/exp36_rec_heads_random_50/"
 sys.path.insert(0, str(HERE))
 
 from v070_gate_bands import (BANDS, BANDS_BY_CELL, CELL_ROLES,  # noqa: E402
-                             EXPLAINED_BY_NOISE, SCOREABLE_ROLE, check_all,
+                             SCOREABLE_ROLE, check_all,
                              explain_by_noise, measured_floor,
                              verify_provenance)
 

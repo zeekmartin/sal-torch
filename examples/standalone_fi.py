@@ -10,7 +10,6 @@ independent diagnostic.
 """
 from __future__ import annotations
 
-import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from sal import FIScanner
@@ -49,7 +48,7 @@ def main():
     print(f"Model: {MODEL}")
     print(f"Fragility Index: {result.fi_score:.4f}   (0 = robust, 1 = fragile)")
     print(result.summary)
-    print(f"\nPer-layer map:")
+    print("\nPer-layer map:")
     for layer, klass in result.layer_map.items():
         print(f"  layer {layer:>2}: {klass.value}")
     if result.critical_layers:

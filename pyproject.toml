@@ -14,7 +14,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sal-torch"
-version = "0.7.1"
+version = "0.8.0"
 description = "Structurally Adaptive Learning — training-time sparsification for robust neural networks"
 readme = "README.md"
 license = "LicenseRef-BSL-1.1"
@@ -69,6 +69,19 @@ addopts = "-v --tb=short"
 # here. The counts are recorded because a count is the only way to tell a
 # deliberate exception from a quiet one later.
 #
+# v0.8.0 widened the scope from `sal/ tests/` to every directory that holds
+# Python. That found **31 more errors and all 31 were fixed, none
+# configured**: 14 E741 (the ambiguous `l`, renamed by token and by scope --
+# `lyr` where it binds a layer MODULE and `li` where it binds a layer
+# INDEX), 9 F401, 3 F601, 2 F541, 2 F841, 1 F821. Two are worth naming. The
+# three F601 were repeated keys in a record writer's payload, each one a
+# value silently discarded; Python keeps the last, all three survivors were
+# checked to be the correct value, and the earlier duplicates were removed
+# so the emitted record stayed byte-identical. The F821 was a closure over a
+# name its enclosing function later `del`s, which resolved at run time by
+# late binding -- fragility rather than a live NameError -- and is now bound
+# as a default argument.
+#
 # Fixed rather than ignored: one F821 (an unresolvable forward reference that
 # made typing.get_type_hints() raise on CompressionReport), one F841, three
 # F401, and all 50 E741 -- the ambiguous `l`, renamed by token and by scope,
@@ -83,7 +96,9 @@ addopts = "-v --tb=short"
 # them on would mean a 94-line diff across code the v0.7.0 release gate had
 # just certified, for no defect.
 [tool.ruff]
-src = ["sal", "tests"]
+# Every directory that holds Python, so an import in a driver resolves the
+# way it does at run time. Widened in v0.8.0 alongside the CI scope.
+src = ["sal", "tests", "experiments", "scripts", "examples"]
 
 # `select` is explicit, and that is the point. Configured with `ignore`
 # alone, the rule set is "whatever this version of ruff defaults to, minus

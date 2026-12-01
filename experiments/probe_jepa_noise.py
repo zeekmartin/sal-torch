@@ -212,7 +212,7 @@ def main(argv=None):
         if s is None:
             continue
         log(f"  {key}")
-        log(f"    values  " + "  ".join(f"{v * 100:.2f}" for v in s["values"]))
+        log("    values  " + "  ".join(f"{v * 100:.2f}" for v in s["values"]))
         log(f"    mean {s['mean'] * 100:.2f}%   sd "
             + (f"{s['sd'] * 100:.3f}pp" if s["sd"] is not None else "n/a")
             + f"   range {s['range'] * 100:.2f}pp")

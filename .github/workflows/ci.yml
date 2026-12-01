@@ -32,5 +32,16 @@ jobs:
       # Lint before the tests, so a lint failure does not consume a test run.
       # The rule set and every exception are configured in pyproject.toml,
       # with their counts and their reasons.
-      - run: ruff check sal/ tests/
+      #
+      # The scope is every directory that holds Python, widened in v0.8.0
+      # from `sal/ tests/` -- the two where almost nothing changes -- to
+      # take in the drivers, prototypes and published examples, where 31
+      # errors were sitting. The reason is what a narrow scope cost
+      # elsewhere: a red lint fails this job BEFORE pytest, so one lint
+      # error hides every test result behind it. A sibling repository's CI
+      # stayed red for two days on two lint errors, and fixing them
+      # revealed two broken tests that had been invisible the whole time.
+      # A red lint is a run that tested nothing, not a run that found one
+      # problem.
+      - run: ruff check sal/ tests/ experiments/ scripts/ examples/
       - run: pytest tests/ -v

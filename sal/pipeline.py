@@ -68,6 +68,7 @@ import torch
 # the annotation resolves. It is safe because there is no cycle: sal.recovery
 # imports nothing from sal.pipeline, and its only sal imports are from sal.fi
 # inside functions.
+from sal.quantize import DEFAULT_GROUP_SIZE as _GROUP
 from sal.recovery import RecoveryControl                       # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -370,6 +371,19 @@ class Stage:
     accuracy: Optional[float] = None
     detail: str = ""
     seconds: float = 0.0
+    #: ``True`` when this stage took parameters OUT of the model, ``False``
+    #: when it only zeroed or rounded them, ``None`` when it changed no
+    #: parameter at all (a baseline, a measurement). The difference decides
+    #: whether a size figure is a size figure, and until v0.8.0 the report
+    #: could not tell: `size_ratio` read 1.0 for a masked model and was
+    #: printed as "1.0x smaller".
+    removed: Optional[bool] = None
+    #: What physically removing what this stage masked WOULD take out.
+    #: Named notional for the whole of its life.
+    notional_params: int = 0
+    #: One line naming the structure and whether it was removed, written by
+    #: the stage that did it rather than inferred from its name.
+    label: str = ""
 
 
 @dataclass
@@ -383,6 +397,11 @@ class CompressionReport:
     recovery: Optional[dict] = None
     control: Optional[RecoveryControl] = None
     precision: Optional[dict] = None
+    #: Every compression step's own record, as the function that ran it
+    #: returned it. This is where `removed`, the notional counts and the
+    #: speed refusals come from, so the report quotes them rather than
+    #: restating them.
+    compression: Optional[dict] = None
 
     @property
     def first(self) -> Optional[Stage]:
@@ -392,11 +411,80 @@ class CompressionReport:
     def last(self) -> Optional[Stage]:
         return self.stages[-1] if self.stages else None
 
+    #: What the report says instead of a size ratio when nothing was taken
+    #: out. The number 1.0 is not wrong -- the model really is the same size
+    #: -- but "1.0x smaller" is a sentence about a compression that did not
+    #: happen, and a reader skims the sentence.
+    NO_SIZE_CLAIM = (
+        "no size reduction: every parameter this pipeline touched was "
+        "ZEROED or rounded in place, not removed, so the tensors have the "
+        "same shapes and the file is the same size. What was measured is "
+        "the quality cost of the compression. Size and speed need physical "
+        "removal")
+    NO_SPEED_CLAIM = (
+        "no speedup, by construction: a dense kernel does exactly as much "
+        "arithmetic over a zeroed weight as over any other. 2:4 is the one "
+        "pattern that CAN be accelerated, on Ampere or newer with a kernel "
+        "that reads it, and this project's hardware has no equivalent path, "
+        "so there it is unmeasurable rather than none")
+
     @property
     def size_ratio(self) -> float:
         if not self.stages or not self.last.size_mb:
             return 1.0
         return self.first.size_mb / self.last.size_mb
+
+    @property
+    def removed_anything(self) -> bool:
+        """Did any stage take parameters out of the model?
+
+        ``False`` when every stage masked, zeroed or rounded in place, which
+        is what a GQA head cell, an FFN neuron cell, an unstructured cell, a
+        2:4 cell and the simulated quantization round trip all do.
+        """
+        return any(st.removed for st in self.stages)
+
+    @property
+    def masked_only(self) -> bool:
+        """True when something was compressed and nothing was removed."""
+        return (any(st.removed is False for st in self.stages)
+                and not self.removed_anything)
+
+    @property
+    def notional_params(self) -> int:
+        """What physically removing everything masked would take out."""
+        return sum(st.notional_params for st in self.stages)
+
+    @property
+    def size_claim(self) -> str:
+        """The size figure, or the reason there is not one."""
+        if not self.stages:
+            return "nothing measured yet"
+        if self.masked_only:
+            extra = ""
+            if self.notional_params:
+                extra = (", and %d parameter(s) would come out if it were "
+                         "(notional, not removed here)"
+                         % self.notional_params)
+            return self.NO_SIZE_CLAIM + extra
+        return ("%.0fMB -> %.0fMB (%.2fx smaller)"
+                % (self.first.size_mb, self.last.size_mb, self.size_ratio))
+
+    @property
+    def speed_claim(self) -> str:
+        """The speed figure, or the reason there is not one.
+
+        There is never one here: this pipeline measures quality. The point of
+        the property is that the report SAYS so, in the place a reader looks
+        for a speedup, rather than leaving a size ratio to imply one.
+        """
+        if self.removed_anything:
+            return ("not measured by this report. Removal does move "
+                    "latency; measure it with "
+                    "CompressionPipeline.inference_benchmark(), which "
+                    "reports per batch size because the batch-1 and "
+                    "batch-32 pictures are entirely different")
+        return self.NO_SPEED_CLAIM
 
     @property
     def accuracy_delta(self) -> Optional[float]:
@@ -540,21 +628,31 @@ class CompressionReport:
             else:
                 acc = (f", {f.accuracy:.3f} {self.metric} -> {last.accuracy:.3f} "
                        f"({self.accuracy_delta:+.1%} relative, one-shot)")
-        size = (f"{f.size_mb:.0f}MB -> {last.size_mb:.0f}MB "
-                f"({self.size_ratio:.1f}x smaller){acc}")
+        # The size sentence comes from `size_claim`, which refuses to say
+        # "1.0x smaller" about a model nothing was removed from.
+        size = f"{self.size_claim}{acc}"
         return f"{size}. {self.cost_statement}" if self.recovered else size
 
     @property
     def table(self) -> str:
-        head = f"{'stage':<22}{'size_mb':>10}{'ratio':>8}{self.metric:>12}{'seconds':>9}"
+        head = (f"{'stage':<22}{'size_mb':>10}{'ratio':>8}"
+                f"{self.metric:>12}{'seconds':>9}{'params':>10}")
         lines = [head, "-" * len(head)]
         base = self.first.size_mb if self.first else 0.0
         for s in self.stages:
             ratio = f"{base / s.size_mb:.2f}x" if s.size_mb else "-"
             acc = f"{s.accuracy:.4f}" if s.accuracy is not None else "-"
-            lines.append(f"{s.name:<22}{s.size_mb:>10.1f}{ratio:>8}{acc:>12}{s.seconds:>9.1f}")
+            # The column a reader of the old table had to infer: whether the
+            # row's ratio of 1.00x means "nothing was compressed" or "a lot
+            # was compressed and none of it was removed".
+            what = ("removed" if s.removed
+                    else "ZEROED" if s.removed is False else "-")
+            lines.append(f"{s.name:<22}{s.size_mb:>10.1f}{ratio:>8}"
+                         f"{acc:>12}{s.seconds:>9.1f}{what:>10}")
         lines.append("-" * len(head))
         lines.append(self.summary)
+        if self.masked_only:
+            lines.append("speed: " + self.speed_claim)
         return "\n".join(lines)
 
     def to_dict(self) -> dict:
@@ -563,12 +661,20 @@ class CompressionReport:
             "metric": self.metric,
             "summary": self.summary,
             "size_ratio": round(self.size_ratio, 4),
+            "size_claim": self.size_claim,
+            "speed_claim": self.speed_claim,
+            "removed_anything": self.removed_anything,
+            "masked_only": self.masked_only,
+            "params_zeroed_notional": self.notional_params,
+            "compression": self.compression,
             "accuracy_delta": (None if self.accuracy_delta is None
                                else round(self.accuracy_delta, 6)),
             "roundtrip_verified": self.roundtrip_verified,
             "stages": [{"name": s.name, "size_mb": round(s.size_mb, 2),
                         "accuracy": (None if s.accuracy is None else round(s.accuracy, 6)),
-                        "detail": s.detail, "seconds": round(s.seconds, 2)}
+                        "detail": s.detail, "seconds": round(s.seconds, 2),
+                        "removed": s.removed, "label": s.label,
+                        "params_zeroed_notional": s.notional_params}
                        for s in self.stages],
             "scan": self.scan.to_dict() if self.scan else None,
             "recovery": self.recovery,
@@ -669,6 +775,7 @@ class CompressionPipeline:
         self._control = None
         self._deferred_floor: Optional[Stage] = None
         self._one_shot_accuracy: Optional[float] = None
+        self._compression: dict = {}
 
     # ------------------------------------------------------------------ helpers
     def _size(self, model=None) -> float:
@@ -685,13 +792,47 @@ class CompressionPipeline:
                              self.batch_size, self.max_batches)
 
     def _record(self, name: str, detail: str = "", seconds: float = 0.0,
-                measure: bool = True) -> Stage:
+                measure: bool = True, removed=None, notional_params: int = 0,
+                label: str = "") -> Stage:
         stage = Stage(name=name, size_mb=self._size(),
                       accuracy=self._accuracy() if measure else None,
-                      detail=detail, seconds=seconds)
+                      detail=detail, seconds=seconds, removed=removed,
+                      notional_params=notional_params, label=label)
         self._stages.append(stage)
         self._check_floor(stage)
         return stage
+
+    def _calibration(self, n_batches: int = 8):
+        """Calibration batches, from the evaluation split, and it says so.
+
+        The atlas calibrated Wanda on the first eight rows of the **fixed**
+        evaluation split, identical at every seed, which is how its Wanda and
+        magnitude rows came to be a better matched pairing than the plan
+        allowed for: neither carries a calibration-draw variance term.
+
+        **It is also calibration on the evaluation data, and that is stated
+        rather than hidden.** No label is involved and no gradient is taken,
+        so it is not leakage in the supervised sense; a reader is still
+        entitled to know, and `compress()` records it. Pass
+        ``calib_batches=`` to calibrate on anything else.
+        """
+        from sal.fi import _iter_data
+        out = []
+        for batch in _iter_data(self.eval_dataset, self.batch_size):
+            if isinstance(batch, dict):
+                batch = {k: v for k, v in batch.items() if k != "labels"}
+            out.append(batch)
+            if len(out) >= n_batches:
+                break
+        return out
+
+    CALIBRATED_ON_EVAL = (
+        "the calibration batches came from the EVALUATION split, which is "
+        "what every published Wanda row in this project calibrated on. No "
+        "label is involved and no gradient is taken, so it is not leakage "
+        "in the supervised sense, but it is calibration on the data the "
+        "model is then scored on and a reader is entitled to know. Pass "
+        "calib_batches= to calibrate on something else")
 
     def _below_floor(self, stage: Stage) -> bool:
         if self.accuracy_floor is None or stage.accuracy is None:
@@ -899,6 +1040,34 @@ class CompressionPipeline:
     # ----------------------------------------------------------------- compress
     SELECTION_STRATEGIES = ("magnitude", "random", "fi_guided")
 
+    def _head_notional(self, heads) -> int:
+        """What slicing these heads WOULD remove, counted over Q/K/V/O.
+
+        Notional, and the report never calls it anything else. It exists
+        because "0 parameters removed" and "16.5% of the model would come
+        out" are both true of a masked head cell, and a reader who is given
+        only the first cannot size the compression at all.
+        """
+        from sal import arch_support
+        from sal.fi import _infer_num_heads
+        nh = _infer_num_heads(self.model)
+        per_layer: dict = {}
+        for li, h in heads:
+            per_layer[li] = per_layer.get(li, 0) + 1
+        total = 0
+        attns = arch_support.get_attention_modules(self.model)
+        for li, k in per_layer.items():
+            if li >= len(attns):
+                continue
+            projs = (arch_support.get_qkv_projections(attns[li]) or {})
+            out = arch_support.get_output_projection(attns[li])
+            for mod in list(projs.values()) + ([out] if out is not None else []):
+                w = getattr(mod, "weight", None)
+                if w is None or w.dim() != 2:
+                    continue
+                total += k * (w.numel() // nh)
+        return total
+
     def _head_norms(self) -> dict:
         """L2 norm of each head's slice of its layer's output projection."""
         from sal import arch_support
@@ -1026,14 +1195,72 @@ class CompressionPipeline:
 
     def compress(self, pruning: Optional[float] = 0.33, quantization: Optional[str] = "int4",
                  slice_heads: bool = True, backend: str = "auto",
-                 strategy: str = "random") -> "CompressionPipeline":
-        """Apply head pruning and/or quantization, measuring after each.
+                 strategy: str = "random", group_size=_GROUP,
+                 ffn: Optional[float] = None,
+                 ffn_criterion: str = "wanda",
+                 unstructured: Optional[float] = None,
+                 two_of_four: bool = False,
+                 sparsity_method: Optional[str] = None,
+                 sparsity_scope: str = "attention",
+                 calib_batches=None,
+                 calib_chunk: Optional[int] = None) -> "CompressionPipeline":
+        """Apply every compression this package exports, measuring after each.
 
-        With ``slice_heads=True`` the pruned heads are physically removed, so the
-        saving is real; with ``False`` they are masked by hook and the model stays
-        the same size — useful only for measuring what pruning costs.
+        Order: **FFN neurons, then attention heads, then unstructured or 2:4,
+        then quantization.** Structure before weights, and weights before
+        precision, so each stage's cost is measured on the model the previous
+        one produced.
+
+        ``pruning`` / ``strategy`` / ``slice_heads``
+            attention heads. With ``slice_heads=True`` they are physically
+            removed, so the saving is real; with ``False`` they are masked by
+            hook and the model stays the same size. On a grouped-query model
+            slicing refuses, correctly, so a GQA head cell is a masked cell
+            and the report says ZEROED rather than printing "1.0x smaller".
+
+        ``ffn`` / ``ffn_criterion``
+            the fraction of each feed-forward block's neurons to mask, and by
+            which criterion. ``"wanda"`` by default: at 25% it costs **+0.2126
+            nats** against magnitude's **+0.9097** on Qwen2.5-1.5B, +0.1763
+            against +0.6426 at 7B and +0.1275 against +0.4116 on
+            Mistral-7B-v0.3. This path **zeroes and does not slice**, so it
+            buys no size and no speed and refuses to say otherwise; physical
+            slicing is part of the commercial extension.
+
+        ``unstructured`` / ``two_of_four`` / ``sparsity_method`` /
+        ``sparsity_scope``
+            :func:`sal.prune_unstructured` and :func:`sal.prune_2of4`, which
+            were public API that this pipeline could not reach until v0.8.0 --
+            so a measurement of either was not a measurement of the shipped
+            pipeline. Both need calibration data.
+
+        ``quantization`` / ``backend`` / ``group_size``
+            as :func:`sal.quantize`. ``backend="auto"`` no longer falls
+            through to dynamic INT8, which costs +2.8469 nats on a decoder.
+
+        ``calib_batches`` defaults to the first few batches of the evaluation
+        split, which is what the published Wanda rows calibrated on, and the
+        report records that it was the evaluation split.
         """
         from sal.slicing import slice_heads as do_slice
+
+        if ffn is not None and not 0.0 < ffn < 1.0:
+            raise PipelineError("ffn must be in (0, 1) or None, got %r"
+                                % (ffn,))
+        if unstructured is not None and two_of_four:
+            raise PipelineError(
+                "pass unstructured= or two_of_four=True, not both: 2:4 fixes "
+                "the sparsity at one half by construction, so a ratio "
+                "alongside it would be a second, contradictory request.")
+        needs_calib = (unstructured is not None or two_of_four
+                       or (ffn is not None and ffn_criterion == "wanda"))
+        calib_from_eval = False
+        if needs_calib and calib_batches is None:
+            calib_batches = self._calibration()
+            calib_from_eval = True
+        self._compression = {"calibrated_on_eval_split": calib_from_eval}
+        if calib_from_eval:
+            self._compression["calibration_note"] = self.CALIBRATED_ON_EVAL
 
         self._baseline_stage()
         if not self._sal_trained:
@@ -1045,6 +1272,26 @@ class CompressionPipeline:
         # defers on a compressed-and-unrecovered model, and a stage recorded
         # inside compress() is exactly that.
         self._compressed = True
+
+        if ffn is not None:
+            from sal.ffn import prune_ffn_neurons
+            t0 = time.time()
+            rec = prune_ffn_neurons(
+                self.model, calib_batches, ratio=ffn,
+                criterion=ffn_criterion, seed=self.seed,
+                log=lambda *a, **k: None)
+            self._compression["ffn"] = rec
+            self._record(
+                "ffn %d%% (masked)" % round(100 * ffn),
+                detail=("%d neurons zeroed over %d block(s) by %s, NOT "
+                        "removed; %d parameter(s) would come out if sliced"
+                        % (rec["neurons_masked"], rec["blocks"],
+                           ffn_criterion, rec["params_zeroed_notional"])),
+                seconds=time.time() - t0, removed=False,
+                notional_params=rec["params_zeroed_notional"],
+                label=("FFN neurons, zeroed not sliced: no size and no "
+                       "speed gain. Criterion %s" % ffn_criterion))
+
         if pruning:
             t0 = time.time()
             heads = self.select_heads(pruning, strategy=strategy)
@@ -1054,6 +1301,9 @@ class CompressionPipeline:
                 self.model = do_slice(self.model, heads, verify_input=probe)
                 detail = f"{len(heads)} heads removed from the weights ({strategy})"
                 name = "pruned+sliced"
+                head_removed, head_notional = True, 0
+                head_label = ("attention heads, REMOVED from the weights: "
+                              "the size reduction is real")
             else:
                 # Mask exactly the selected set. Re-deriving a random set here
                 # would silently discard the strategy that was asked for.
@@ -1064,18 +1314,68 @@ class CompressionPipeline:
                 detail = (f"{len(heads)} heads masked ({strategy}) — "
                           "not removed, size unchanged")
                 name = "pruned (masked)"
-            self._record(name, detail=detail, seconds=time.time() - t0)
+                head_removed = False
+                head_notional = self._head_notional(heads)
+                head_label = (
+                    "attention heads, MASKED by hook and not removed: no "
+                    "size and no speed gain. On a grouped-query model this "
+                    "is the only mode there is, because removing query "
+                    "heads without whole key/value groups would corrupt the "
+                    "query-to-group mapping")
+            self._compression["heads"] = {
+                "heads": len(heads), "strategy": strategy,
+                "removed": head_removed,
+                "params_zeroed_notional": head_notional}
+            self._record(name, detail=detail, seconds=time.time() - t0,
+                         removed=head_removed,
+                         notional_params=head_notional, label=head_label)
+
+        if unstructured is not None or two_of_four:
+            from sal.sparsity import prune_2of4, prune_unstructured
+            t0 = time.time()
+            if two_of_four:
+                rec = prune_2of4(
+                    self.model, calib_batches,
+                    method=sparsity_method or "sparsegpt",
+                    scope=sparsity_scope, calib_chunk=calib_chunk,
+                    log=lambda *a, **k: None)
+                name, what = "2:4 (zeroed)", "2:4 semi-structured"
+            else:
+                rec = prune_unstructured(
+                    self.model, calib_batches, ratio=unstructured,
+                    method=sparsity_method or "wanda",
+                    scope=sparsity_scope, calib_chunk=calib_chunk,
+                    log=lambda *a, **k: None)
+                name = "unstructured %d%%" % round(100 * unstructured)
+                what = "unstructured"
+            self._compression["sparsity"] = rec
+            self._record(
+                name,
+                detail=("%d weight(s) zeroed over %d layer(s), scope=%s, "
+                        "method=%s, NOT removed"
+                        % (rec.get("zeroed", 0), rec.get("layers", 0),
+                           sparsity_scope, rec.get("method"))),
+                seconds=time.time() - t0, removed=False,
+                label="%s, zeroed not removed. %s"
+                      % (what, rec.get("speedup", "")))
 
         if quantization:
             from sal.quantize import quantize
             t0 = time.time()
-            self.model = quantize(self.model, method=quantization, backend=backend)
+            self.model = quantize(self.model, method=quantization,
+                                  backend=backend, group_size=group_size)
             self._reapply_mask()
             info = getattr(self.model, "_sal_quantization", {})
+            self._compression["quantization"] = dict(info)
+            simulated = bool(info.get("simulated"))
             self._record(f"quantized ({quantization})",
                          detail=f"backend={info.get('backend', '?')}, "
                                 f"{info.get('layers_quantized', '?')} layers",
-                         seconds=time.time() - t0)
+                         seconds=time.time() - t0,
+                         removed=(False if simulated else True),
+                         label=(info.get("speedup") if simulated else
+                                "a packed %s format: the size reduction is "
+                                "real" % quantization))
 
         self._one_shot_accuracy = self._stages[-1].accuracy
         return self
@@ -1118,12 +1418,18 @@ class CompressionPipeline:
     # ------------------------------------------------------------------ recover
     def recover(self, train_dataset, *, domain: str,
                 epochs=None, tokens: Optional[int] = None,
-                lr: float = 5e-5, batch_size: Optional[int] = None,
+                lr: Optional[float] = None, recipe: Optional[str] = None,
+                batch_size: Optional[int] = None,
                 max_grad_norm: Optional[float] = 1.0,
+                grad_norm_bound: Optional[float] = None,
                 schedule: str = "warmup_cosine", warmup_ratio: float = 0.05,
                 max_lr: Optional[float] = None, pct_start: float = 0.10,
                 preserve_sparsity: bool = True, masks: Optional[dict] = None,
                 control=None, optimizer=None, amp_dtype=None,
+                attention_policy: str = "select_or_refuse",
+                grad_checkpointing: bool = False,
+                check_seed: bool = True,
+                control_run: bool = False,
                 shuffle: bool = True,
                 enforce_masks: bool = True) -> "CompressionPipeline":
         """Repair the compressed model, and measure the repair.
@@ -1157,6 +1463,29 @@ class CompressionPipeline:
         learning rate while the model was at its most damaged, and recovery
         diverged there on the most damaged arm on every seed.
 
+        ``lr`` has **no default** as of v0.8.0. It was ``5e-5``, the
+        archived *vision* backbone rate, for every model at every scale, and
+        on a 7B decoder that rate drove a recovery from 2.19 to 6.79 nats
+        mid-run where the same recipe at 1e-5 trained normally. Pass ``lr=``
+        or name a measured ``recipe=``: ``"decoder_1_over_width"`` computes
+        it from this model's width and ``"vision_archived"`` is the flat
+        5.0e-5. Omit both and the error names what each would have given for
+        this model.
+
+        ``grad_norm_bound`` is now **forwarded**, which is the other half of
+        the same item: the bound existed on ``recovery.recover_model()`` and
+        this method neither accepted nor forwarded it, so a user who met the
+        stop on the documented path had no supported way past it. ``None``
+        takes the module default of 1e10.
+
+        ``control_run=True`` is how this object trains the **matched dense
+        control** that every pruning cost in this project is measured
+        against. It lifts the "recover() runs after compress()" guard,
+        because a control has nothing compressed by construction, and it
+        labels the stage so the result cannot be read as an arm. See
+        :meth:`matched_control`, which wraps the whole thing and hands back
+        a :class:`RecoveryControl` ready to pass to the arm's ``control=``.
+
         Sources, public data archive DOI 10.5281/zenodo.24391200:
         ``data/oss/results/lumi_v060/EXP29_RECOVERY_EPOCHS.md``,
         ``EXP32_RATIO_AT_2EP.md``, ``EXP33_SPARSE_VS_STRUCTURED.md``,
@@ -1164,10 +1493,18 @@ class CompressionPipeline:
         """
         from sal.recovery import recover_model
 
-        if not self._compressed:
+        if not self._compressed and not control_run:
             raise PipelineError(
                 "recover() repairs what compress() damaged, so it runs after "
-                "it. Call compress() first, or drop the stage.")
+                "it. Call compress() first, or drop the stage.\n"
+                "If what you want is the matched DENSE CONTROL -- the model "
+                "trained for the same budget with nothing pruned, which is "
+                "what every pruning cost in this project is measured "
+                "against -- pass control_run=True, or use "
+                "CompressionPipeline.matched_control(), which runs it and "
+                "hands back a RecoveryControl. Until v0.8.0 this method "
+                "refused outright, so the two halves of one cost came from "
+                "two code paths.")
         if not isinstance(domain, str) or not domain.strip():
             raise PipelineError(
                 "recover() needs domain=: a short string naming the domain the "
@@ -1179,16 +1516,23 @@ class CompressionPipeline:
         self._baseline_stage()
         t0 = time.time()
         from sal.recovery import UNSET
+        from sal.recovery import GRADIENT_NORM_BOUND
         rec = recover_model(
             self.model, train_dataset, domain=domain,
             epochs=UNSET if (epochs is None and tokens is None) else epochs,
-            tokens=tokens, lr=lr,
+            tokens=tokens, lr=lr, recipe=recipe,
             batch_size=batch_size or self.batch_size,
-            max_grad_norm=max_grad_norm, schedule=schedule,
+            max_grad_norm=max_grad_norm,
+            grad_norm_bound=(GRADIENT_NORM_BOUND if grad_norm_bound is None
+                             else grad_norm_bound),
+            schedule=schedule,
             warmup_ratio=warmup_ratio, max_lr=max_lr, pct_start=pct_start,
             preserve_sparsity=preserve_sparsity, masks=masks,
             enforce_masks=enforce_masks, amp_dtype=amp_dtype,
+            attention_policy=attention_policy,
+            grad_checkpointing=grad_checkpointing, check_seed=check_seed,
             shuffle=shuffle, seed=self.seed, optimizer=optimizer)
+        rec["control_run"] = bool(control_run)
         rec["one_shot_accuracy"] = self._one_shot_accuracy
         self._control = control
         self._recovery = rec
@@ -1202,7 +1546,14 @@ class CompressionPipeline:
                   f"{schedule}, {rec['steps']} steps")
         if rec["n_masked_params"]:
             detail += f", sparsity_drift={rec['sparsity_drift']:.6g}"
-        stage = self._record("recovered", detail=detail, seconds=time.time() - t0)
+        detail += ", lr=%.17g (%s)" % (rec["lr"], rec["lr_source"])
+        stage = self._record(
+            "recovered (dense control)" if control_run else "recovered",
+            detail=detail, seconds=time.time() - t0,
+            label=("the matched DENSE control: trained for this budget with "
+                   "nothing pruned. Its delta against the model as handed "
+                   "in is the value of the budget, never a pruning cost"
+                   if control_run else ""))
         rec["accuracy"] = stage.accuracy
         self._check_domain_shift(rec)
         return self
@@ -1238,6 +1589,123 @@ class CompressionPipeline:
                 "precedent: at 6.7B the recovered arm ended worse than its own "
                 "one-shot model on 3 of 3 seeds.", control_loss, one_shot_damage)
 
+    @classmethod
+    def matched_control(cls, model, eval_dataset, train_dataset, *,
+                        domain: str, metric: str = "accuracy",
+                        batch_size: int = 8, seed: int = 0,
+                        model_name: str = "", max_batches=None,
+                        eval_autocast=None, **recover_kwargs):
+        """Train the matched dense control, and return it as a control.
+
+        ``(RecoveryControl, CompressionReport)``. Nothing is pruned: the
+        model is measured, fine-tuned for the budget the arm will use, and
+        measured again, through **the same ``recover_model`` the arm goes
+        through**. That is the whole point of the item. Until v0.8.0 this
+        object refused to fine-tune an uncompressed model, so the control
+        came from a research driver and the arm came from the package, and
+        the two halves of a single cost were produced by two code paths that
+        nothing compared.
+
+        ``CONTROL_CONVENTION``: the cost of a compression is
+        ``arm - this control at the same budget and the same seed``, never
+        ``arm - the pretrained checkpoint``, which is the sum of two effects.
+        The returned :class:`RecoveryControl` carries the budget, so
+        ``CompressionReport`` refuses to call a delta a pruning cost when the
+        budgets do not match.
+
+        ``model`` must be a **separately loaded** dense copy. This method
+        does not deep-copy: at 7B a copy is 28 GiB of weights and the copy
+        would decide whether the control can run at all, so loading it is
+        the caller's call and the memory is visible where it is spent.
+        """
+        pipe = cls(model, eval_dataset, metric=metric, batch_size=batch_size,
+                   seed=seed, model_name=model_name, max_batches=max_batches,
+                   eval_autocast=eval_autocast)
+        pipe.recover(train_dataset, domain=domain, control_run=True,
+                     **recover_kwargs)
+        report = pipe.validate()
+        rec = pipe._recovery or {}
+        last = pipe._stages[-1].accuracy
+        control = RecoveryControl(
+            accuracy=last, epochs=rec.get("epochs"),
+            tokens=rec.get("tokens"), seeds=1, metric=metric)
+        return control, report
+
+    # --------------------------------------------------------- the benchmark
+    def inference_benchmark(self, batch_sizes=(1, 8, 32), *, device=None,
+                            input_shape=None, input_fn=None,
+                            warmup: int = 10, runs: int = 50) -> dict:
+        """Latency and throughput at each batch size, with count and spread.
+
+        **Per batch size, because the pictures are entirely different.** At
+        batch 32 a ViT-B/16 reached 1.74x from pruning; **at batch 1 every
+        arm read 1.00x** (8.09 to 8.37 ms against 8.16 dense), because the
+        model there is kernel-launch bound. On a 1.5B decoder the same split
+        shows up the other way round: GPU batch 1 is flat at 34.60 to 34.91
+        ms across every FFN shape while batch 32 falls from 465.38 to 312.60.
+        **Any latency claim from this project states its batch size**, and a
+        benchmark that reports one number cannot.
+
+        Each row is a median over ``runs`` timed forwards with the first
+        ``warmup`` discarded, and carries the spread and the hardware, so the
+        number can be checked rather than trusted: a MIOpen first step
+        measured 58.4 s against a 1.913 s median.
+
+        This measures the model **as it now stands in this pipeline**. If
+        every stage masked rather than removed, the rows will be flat and
+        that is the honest result, not a failure of the benchmark: see
+        ``CompressionReport.speed_claim``.
+        """
+        from sal.evaluation import latency_detail
+        dev = device or str(next(self.model.parameters()).device)
+        rows = {}
+        for bs in batch_sizes:
+            if input_fn is not None:
+                fn = (lambda d, _b=bs: input_fn(d, _b))
+                shape = None
+            elif input_shape is not None:
+                shape = (bs,) + tuple(input_shape[1:])
+                fn = None
+            else:
+                # A token batch, which is what a decoder needs and what a
+                # random image tensor is not. Shaped from the eval set so the
+                # sequence length is the one the model is scored at.
+                probe = self._probe_batch()
+                if not isinstance(probe, dict) or "input_ids" not in probe:
+                    raise PipelineError(
+                        "inference_benchmark() could not build an input: the "
+                        "evaluation set does not yield input_ids and no "
+                        "input_shape= or input_fn= was given. Pass one; a "
+                        "random tensor of the wrong shape would time a "
+                        "forward this model never performs.")
+                ids = probe["input_ids"]
+                sl = int(ids.shape[1])
+
+                def fn(d, _b=bs, _sl=sl, _ids=ids):
+                    row = _ids[:1].to(d)
+                    return {"input_ids": row.repeat(_b, 1)
+                            if _b > 1 else row}
+                shape = None
+            det = latency_detail(self.model, input_shape=shape or (1,),
+                                 device=dev, warmup=warmup, runs=runs,
+                                 input_fn=fn)
+            det["batch"] = int(bs)
+            det["throughput_per_s"] = (1000.0 * bs / det["median_ms"]
+                                       if det["median_ms"] else None)
+            rows[int(bs)] = det
+        base = rows[min(rows)]["median_ms"] if rows else None
+        return {
+            "per_batch_size": rows,
+            "device": dev,
+            "device_name": rows[min(rows)]["device_name"] if rows else None,
+            "reported_per_batch_size_because": (
+                "the batch-1 and batch-32 pictures are entirely different: "
+                "a ViT-B/16 reached 1.74x from pruning at batch 32 and "
+                "1.00x at batch 1, where it is kernel-launch bound"),
+            "batch_1_median_ms": base,
+            "masked_only": self.report().masked_only if self._stages else None,
+        }
+
     @property
     def original_accuracy(self):
         """The accuracy of the model as it was handed in, if it was measured."""
@@ -1270,7 +1738,8 @@ class CompressionPipeline:
                                  roundtrip_verified=self._roundtrip,
                                  recovery=self._recovery,
                                  control=self._control,
-                                 precision=self.precision)
+                                 precision=self.precision,
+                                 compression=(self._compression or None))
 
     def report(self) -> CompressionReport:
         """Alias for :meth:`validate` — the full report object."""

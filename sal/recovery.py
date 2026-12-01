@@ -64,6 +64,168 @@ class _Unset:
 
 UNSET = _Unset()
 
+
+# ----------------------------------------------------- the recovery rate
+#: The two measured recovery recipes, and the widths each was measured at.
+#: There is no third, and there is no default: see :func:`resolve_lr`.
+#:
+#: ``"decoder_1_over_width"``
+#:     Anchored at **hidden 1536, lr 1.0e-5**, the only rate in this family
+#:     a probe validated, and scaled by ``1536 / hidden``. The two rates it
+#:     produces at larger widths are the two that ran: **4.285714285714286e-06**
+#:     at hidden 3584 and **3.75e-06** at hidden 4096. The first was chosen
+#:     post-hoc from two probe cells; the second was DECLARED from this rule
+#:     and never probed, and :func:`resolve_lr` says so when it returns it.
+#: ``"vision_archived"``
+#:     A flat **5.0e-5** on the backbone with the head at
+#:     :data:`ARCHIVED_HEAD_LR_MULTIPLIER`, which is
+#:     ``run_sal_qat_prototype.make_optimizer``'s ``LR_BACKBONE`` and
+#:     ``LR_HEAD``, and the recipe every published vision recovery figure in
+#:     this project was measured under.
+#:
+#: **The two do not meet.** At hidden 768 the decoder rule gives 2.0e-5 and
+#: the vision recipe gives 5.0e-5, so no single curve passes through both and
+#: pretending otherwise is how a 7B recovery came to run at five times its
+#: measured rate. Which family a model belongs to is a fact about the
+#: TRAINING RECIPE, not about the architecture -- whether the output head is
+#: freshly initialised, what corpus the data comes from -- so the caller
+#: names it and the package does not guess.
+LR_RECIPES = ("decoder_1_over_width", "vision_archived")
+
+#: The probe-validated anchor of the decoder rule.
+DECODER_LR_ANCHOR_HIDDEN = 1536
+DECODER_LR_ANCHOR = 1.0e-5
+
+#: Widths at which a rate in the decoder family was validated by a probe
+#: rather than derived. 3584 was chosen post-hoc from jobs that probed it;
+#: 1536 is the anchor. 4096 is deliberately absent.
+DECODER_LR_PROBED_WIDTHS = (1536, 3584)
+
+#: The archived vision backbone rate.
+VISION_LR = 5.0e-5
+
+#: What 5e-5 did where it was not measured. Quoted in the error that replaced
+#: the default, because a caller who has to supply a value is entitled to the
+#: measurement that took the old one away.
+LR_DEFAULT_REMOVED = (
+    "recover() has no default learning rate any more, and that is the fix "
+    "rather than an omission. It defaulted to lr=5e-5, the archived VISION "
+    "backbone rate, for every model at every scale. On a 7B decoder that "
+    "rate -- with the shipped max_grad_norm=1.0 and the shipped "
+    "warmup_cosine schedule -- drove a recovery whose evaluation loss went "
+    "from 2.19 to 6.79 nats mid-run and only partly came back, where the "
+    "same recipe at 1e-5 trained normally. It was also silent in a way the "
+    "other knobs are not: a caller who passed no lr inherited a rate five "
+    "times the measured one while max_grad_norm, schedule and warmup_ratio "
+    "all inherited correctly, so the run looked compliant in every record "
+    "it wrote. A default that is wrong at one scale and silent at every "
+    "scale is worse than no default.")
+
+
+def model_hidden_size(model):
+    """The model's hidden width, read off its config, or ``None``.
+
+    Read rather than inferred from a parameter shape: a width inferred from
+    whichever tensor happens to come first is a different quantity on a
+    gated FFN, on a GQA attention block and on a tied embedding, and the
+    learning-rate rule is anchored to the one the config calls hidden.
+    """
+    cfg = getattr(model, "config", None)
+    for attr in ("hidden_size", "n_embd", "d_model", "dim"):
+        v = getattr(cfg, attr, None)
+        if isinstance(v, int) and v > 0:
+            return v
+    return None
+
+
+def decoder_lr(hidden: int) -> float:
+    """The measured 1/width rate for a decoder of this hidden size."""
+    return DECODER_LR_ANCHOR * DECODER_LR_ANCHOR_HIDDEN / float(hidden)
+
+
+def resolve_lr(model, lr, recipe) -> dict:
+    """``{"lr": ..., "recipe": ..., "why": ..., "probed": ...}``, or raise.
+
+    Three ways in, and all three are recorded:
+
+    * an explicit ``lr`` is used as given, with ``recipe`` recorded if one
+      was also named and the two compared in the record so a reader can see
+      an override as an override;
+    * ``recipe="decoder_1_over_width"`` computes the rate from the model's
+      own width, and **refuses** if the width cannot be read, because a rule
+      that silently falls back to a constant is the defect this replaced;
+    * ``recipe="vision_archived"`` returns the archived 5.0e-5.
+
+    Neither given: raises, and the message carries what each recipe would
+    have produced for THIS model, so the caller can read the value off it
+    instead of going to look for it.
+    """
+    if recipe is not None and recipe not in LR_RECIPES:
+        raise ValueError(
+            "recipe must be one of %s or None, got %r. These are the two "
+            "recovery recipes this project has measured; a third would be a "
+            "third claim about what trains a compressed model."
+            % (LR_RECIPES, recipe))
+
+    hidden = model_hidden_size(model)
+    if lr is not None and not isinstance(lr, _Unset):
+        out = {"lr": float(lr), "recipe": recipe, "source": "caller",
+               "hidden_size": hidden, "probed": None,
+               "why": "supplied by the caller"}
+        if recipe == "decoder_1_over_width" and hidden:
+            out["recipe_would_have_given"] = decoder_lr(hidden)
+        elif recipe == "vision_archived":
+            out["recipe_would_have_given"] = VISION_LR
+        return out
+
+    if recipe == "vision_archived":
+        return {"lr": VISION_LR, "recipe": recipe, "source": "recipe",
+                "hidden_size": hidden, "probed": True,
+                "why": ("the archived vision backbone rate, "
+                        "run_sal_qat_prototype.make_optimizer's LR_BACKBONE, "
+                        "with the head at %gx" % ARCHIVED_HEAD_LR_MULTIPLIER)}
+
+    if recipe == "decoder_1_over_width":
+        if not hidden:
+            raise RecoveryError(
+                "recipe='decoder_1_over_width' needs the model's hidden "
+                "size and this model's config does not report one (looked "
+                "for hidden_size, n_embd, d_model, dim). The rule is "
+                "lr = %g * %d / hidden, anchored at the only width a probe "
+                "validated. Pass lr= explicitly rather than have the rule "
+                "fall back to a constant, which is exactly the silence this "
+                "replaced." % (DECODER_LR_ANCHOR, DECODER_LR_ANCHOR_HIDDEN))
+        probed = hidden in DECODER_LR_PROBED_WIDTHS
+        why = ("the measured 1/width rule: %g at hidden %d, scaled to "
+               "hidden %d" % (DECODER_LR_ANCHOR, DECODER_LR_ANCHOR_HIDDEN,
+                              hidden))
+        if not probed:
+            why += (". DECLARED from the rule and NOT validated by a probe "
+                    "at this width: the only probed widths are %s"
+                    % (DECODER_LR_PROBED_WIDTHS,))
+        return {"lr": decoder_lr(hidden), "recipe": recipe,
+                "source": "recipe", "hidden_size": hidden,
+                "probed": probed, "why": why}
+
+    lines = [LR_DEFAULT_REMOVED, "",
+             "Pass lr= explicitly, or name a measured recipe:"]
+    if hidden:
+        lines.append("  recipe='decoder_1_over_width'  ->  lr=%.17g   "
+                     "(%g * %d / %d)"
+                     % (decoder_lr(hidden), DECODER_LR_ANCHOR,
+                        DECODER_LR_ANCHOR_HIDDEN, hidden))
+        if hidden not in DECODER_LR_PROBED_WIDTHS:
+            lines.append("      declared from the rule, NOT probed at this "
+                         "width; probed widths are %s"
+                         % (DECODER_LR_PROBED_WIDTHS,))
+    else:
+        lines.append("  recipe='decoder_1_over_width'  ->  needs a hidden "
+                     "size, which this model's config does not report")
+    lines.append("  recipe='vision_archived'      ->  lr=%g   (the archived "
+                 "ViT recipe, head at %gx)"
+                 % (VISION_LR, ARCHIVED_HEAD_LR_MULTIPLIER))
+    raise RecoveryError(chr(10).join(lines))
+
 #: exp29 measured the curve and it peaks here: 5 epochs is below 2 on 3/3
 #: seeds in FP and INT4, and two epochs is 39% of the cost of five. It is a
 #: measured default and not an optimum, and the dense control's own curve peaks
@@ -360,7 +522,49 @@ def select_precision(device_type: str, requested=None, *, supports_bf16=None):
 #: large gradient, it is a different phenomenon: clipping it to 1.0 divides
 #: every parameter's step by about 1e14, and the run reports a loss curve
 #: that moves and a model that has not learned.
-GRADIENT_NORM_BOUND = 1.0e4
+#: **The largest gradient norm observed on a run that verifiably learned**,
+#: by a pre-registered margin (evaluation loss after training lower than
+#: before). A 7B decoder with 25-50% of its FFN neurons masked peaks here
+#: while recovering 4.2 to 9.2 nats; a 1.5B decoder with 50% of its heads
+#: masked peaks at 3496.7. Both are ABOVE the 498.7 and 610.4 the old bound
+#: of 1e4 was derived from, which were measured on a dense 1.5B decoder over
+#: fifteen steps and do not cover the pruned-large-model case.
+GRADIENT_NORM_OBSERVED_HEALTHY_MAX = 7.993e3
+
+#: **The mildest gradient norm observed on a run that learned nothing.** The
+#: B3 pilot's arms B and C each ran 1221 steps between 1e14 and 1e15 and both
+#: reported a loss curve that moved over a model that had not changed; SDPA
+#: under bfloat16 autocast on MI250X reached 6.93e14 on every one of its 15
+#: steps.
+GRADIENT_NORM_OBSERVED_EXPLOSION_MIN = 6.93e14
+
+#: The stop, and it is placed in the gap rather than beside one edge of it.
+#: The two measured populations are **eleven orders of magnitude apart** with
+#: nothing in between, so a bound can have several orders of margin on each
+#: side: 1e10 sits about **1.3e6 above** the worst healthy observation and
+#: about **7e4 below** the mildest explosion. The old 1e4 had a factor of
+#: twenty of margin on one side and ten orders on the other, which is why it
+#: refused two thirds of one sweep of runs that would have succeeded.
+#:
+#: Past this, recovery raises. Between
+#: :data:`GRADIENT_NORM_OBSERVED_HEALTHY_MAX` and here nothing has been
+#: observed in either direction, so recovery **reports and continues**:
+#: replacing one premature stop with another would not help the user whose
+#: large pruned model recovers fine, and a silent pass would not help the one
+#: whose does not. The non-finite case is separate and is an unconditional
+#: stop at any bound.
+GRADIENT_NORM_BOUND = 1.0e10
+
+#: Logged once per run when a norm lands in the unobserved interval.
+GRADIENT_NORM_UNOBSERVED = (
+    "the gradient norm at step %d is %.4g. That is above the largest norm "
+    "this project has observed on a run that verifiably learned (%.4g) and "
+    "far below the mildest it has observed on a run that learned nothing "
+    "(%.4g), so nothing is known about this interval in either direction. "
+    "This is a REPORT and the run continues: a stop here would refuse runs "
+    "that succeed, which is what the previous bound of 1e4 did. Read "
+    "grad_norm_max and the loss curve in the result, and confirm the model "
+    "learned rather than assuming it from the curve.")
 
 
 def describe_attention(model) -> dict:
@@ -381,7 +585,9 @@ def describe_attention(model) -> dict:
 
 
 def check_gradient_norm(norm: float, step: int, model, amp_dtype,
-                        bound: float = GRADIENT_NORM_BOUND) -> None:
+                        bound: float = GRADIENT_NORM_BOUND,
+                        healthy_max: float = GRADIENT_NORM_OBSERVED_HEALTHY_MAX,
+                        on_unobserved=None) -> None:
     """Stop on the FIRST absurd pre-clip gradient norm.
 
     Not on a summary at the end. `recover_model` has always recorded
@@ -398,6 +604,11 @@ def check_gradient_norm(norm: float, step: int, model, amp_dtype,
     """
     finite = (norm == norm) and norm not in (float("inf"), float("-inf"))
     if finite and abs(norm) <= bound:
+        if abs(norm) > healthy_max and on_unobserved is not None:
+            # Reported, not raised. The interval between the worst healthy
+            # observation and the bound is one nothing has been measured in,
+            # and a stop there is a guess dressed as a guard.
+            on_unobserved(step, float(norm))
         return
 
     info = describe_attention(model)
@@ -422,32 +633,309 @@ def check_gradient_norm(norm: float, step: int, model, amp_dtype,
         "and 610.4 with SDPA in fp32.",
         "Load the model with attn_implementation=\"eager\", or drop the "
         "autocast. Eager costs about 6 GiB more on a 1.5B model.",
+        "The bound is %.4g and sits in the gap between the two measured "
+        "populations: every norm observed on a run that verifiably learned "
+        "is at or below %.4g, and every one observed on a run that learned "
+        "nothing is at or above %.4g. A norm past the bound is on the wrong "
+        "side of eleven orders of magnitude of empty space."
+        % (bound, healthy_max, GRADIENT_NORM_OBSERVED_EXPLOSION_MIN),
         "If this model genuinely has gradients this large, pass a larger "
-        "grad_norm_bound= knowingly.",
+        "grad_norm_bound= knowingly. CompressionPipeline.recover() forwards "
+        "it as of v0.8.0.",
     ]
     raise RecoveryError(nl.join(lines))
 
-def backward_and_clip(loss, params, max_grad_norm, optimizer, scaler=None):
+# ------------------------------------------------- the attention implementation
+#: What ``attention_policy`` selects.
+ATTENTION_POLICIES = ("select_or_refuse", "refuse", "off")
+
+#: Attention implementations that are not eager and are therefore subject to
+#: the measured failure. ``None`` and ``"unknown"`` are included because
+#: `from_pretrained` picks SDPA by default where it is available, so "the
+#: config does not say" is not "eager".
+_NOT_EAGER = ("sdpa", "flash_attention_2", "unknown", None)
+
+
+def on_rocm() -> bool:
+    """Is this a ROCm build of torch? Probed, never assumed.
+
+    The failure this guards is measured on AMD MI250X under ROCm 6.2. ViT
+    and DINOv2 train correctly under SDPA on the same hardware and GPT-2 and
+    Qwen2.5 do not, so the implementation is one term of the combination and
+    the vendor is another; neither alone is the condition.
+    """
+    return bool(getattr(torch.version, "hip", None))
+
+
+def unsafe_attention(info: dict, amp_dtype, device_type: str):
+    """A one-line reason this combination is unsafe, or ``None``.
+
+    The measured combination is **a non-eager attention implementation,
+    under autocast, on a ROCm accelerator**. There it returns *finite
+    logits* with corrupted gradients: norms of 7.7e13, 3.6e18 and inf inside
+    the first forty steps against 15 to 140 under eager on the same batches,
+    `clip_grad_norm_` then scaling every step by 1/inf = 0, and three arms
+    that reported the SST-2 majority class with `losses [nan, nan]`. Because
+    only the backward is affected, a forward-only check passes: masking was
+    separately verified to move the logits by 4.2 with every head off.
+    """
+    attn = info.get("attn_implementation")
+    short = str(attn).split(" ")[0] if attn is not None else None
+    if short not in _NOT_EAGER and attn not in _NOT_EAGER:
+        return None
+    if amp_dtype is None or device_type == "cpu":
+        return None
+    if not on_rocm():
+        return None
+    return ("attn_implementation=%r under %s autocast on a ROCm "
+            "accelerator. Measured on MI250X: finite logits with corrupted "
+            "gradients, norms of 7.7e13 to inf against 15 to 140 under "
+            "eager on the same batches, clip_grad_norm_ then scaling every "
+            "step by 1/inf = 0, a loss that goes NaN, and three arms that "
+            "reported the majority class. Only the backward is affected, so "
+            "a forward-only check passes." % (attn, amp_dtype))
+
+
+def ensure_safe_attention(model, amp_dtype, device_type: str,
+                          policy: str = "select_or_refuse") -> dict:
+    """Select eager where SDPA is unsafe, or refuse. Never claim either.
+
+    ``"select_or_refuse"`` asks the model to switch, then **re-reads the
+    config and refuses if the switch did not take**. Transformers has moved
+    this knob more than once, so a call that returns without raising is not
+    evidence that the implementation changed; reading it back is.
+
+    ``"refuse"`` does not try to switch. ``"off"`` does not look, and is for
+    a caller who knows the combination is safe on their hardware and wants
+    it recorded that they said so.
+    """
+    if policy not in ATTENTION_POLICIES:
+        raise ValueError("attention_policy must be one of %s, got %r"
+                         % (ATTENTION_POLICIES, policy))
+    info = describe_attention(model)
+    rec = {"policy": policy, "as_loaded": info["attn_implementation"],
+           "model_type": info["model_type"], "rocm": on_rocm(),
+           "unsafe": None, "switched": False}
+    if policy == "off":
+        rec["note"] = ("not checked: attention_policy='off'. The caller "
+                       "takes the combination on themselves")
+        return rec
+
+    why = unsafe_attention(info, amp_dtype, device_type)
+    rec["unsafe"] = why
+    if why is None:
+        return rec
+
+    if policy == "select_or_refuse":
+        setter = getattr(model, "set_attn_implementation", None)
+        if callable(setter):
+            try:
+                setter("eager")
+            except Exception as e:                       # noqa: BLE001
+                rec["switch_error"] = repr(e)
+        else:
+            cfg = getattr(model, "config", None)
+            if cfg is not None:
+                try:
+                    cfg._attn_implementation = "eager"
+                except Exception as e:                   # noqa: BLE001
+                    rec["switch_error"] = repr(e)
+        # Read it back. A setter that returned is not a switch that happened.
+        after = describe_attention(model)
+        rec["after"] = after["attn_implementation"]
+        if str(after["attn_implementation"]).startswith("eager"):
+            rec["switched"] = True
+            logger.warning(
+                "recovery selected attn_implementation='eager': %s Eager "
+                "costs about 6 GiB more on a 1.5B model.", why)
+            return rec
+
+    raise RecoveryError(chr(10).join([
+        "this model cannot be recovered safely as loaded: " + str(why),
+        ("The package tried to select eager and the model's config still "
+         "reads %r, so the switch is not claimed."
+         % (rec.get("after", info["attn_implementation"]),)
+         if policy == "select_or_refuse" else
+         "attention_policy='refuse', so no switch was attempted."),
+        "Load the model with attn_implementation=\"eager\", or drop the "
+        "autocast (amp_dtype=None). Eager costs about 6 GiB more on a 1.5B "
+        "model, which is the price of a gradient that is the gradient.",
+        "Pass attention_policy='off' to proceed knowingly; it is recorded.",
+    ]))
+
+
+# ----------------------------------------------------- the clip, and sharding
+def sharded(model) -> dict:
+    """Whether this model's parameters live on more than one device.
+
+    Two shapes are detected, because two eras of PyTorch produce them: an
+    ``FSDP``-wrapped module, which carries its own ``clip_grad_norm_``, and a
+    module whose parameters are ``DTensor``s, which is what the per-parameter
+    APIs produce. Both make ``torch.nn.utils.clip_grad_norm_`` wrong in the
+    same way.
+    """
+    out = {"sharded": False, "how": None, "has_module_clip": False}
+    if model is None:
+        return out
+    if callable(getattr(model, "clip_grad_norm_", None)):
+        out.update(sharded=True, how="the module exposes clip_grad_norm_, "
+                                     "which is what FSDP does",
+                   has_module_clip=True)
+        return out
+    try:
+        from torch.distributed.tensor import DTensor
+    except Exception:                                    # noqa: BLE001
+        DTensor = None
+    if DTensor is not None:
+        for p in model.parameters():
+            if isinstance(p, DTensor) or isinstance(getattr(p, "data", None),
+                                                    DTensor):
+                out.update(sharded=True,
+                           how="at least one parameter is a DTensor")
+                return out
+    return out
+
+
+SHARDED_CLIP_REFUSAL = (
+    "this model's parameters are sharded across devices (%s) and recovery "
+    "will not clip them with the single-device helper. Each rank holds only "
+    "a slice of every gradient, so torch.nn.utils.clip_grad_norm_ computes "
+    "that slice's norm rather than the model's, and each rank then scales "
+    "its own slice by its own factor: the resulting step is not clipped, it "
+    "is scaled unevenly by how the parameters happened to be divided. "
+    "Nothing raises and the reported norm looks reasonable, which is why "
+    "this refuses instead. No published figure in this project is affected, "
+    "because every one of them is single-device. Pass max_grad_norm=None to "
+    "run unclipped, or wrap the model in something that exposes "
+    "clip_grad_norm_ so the norm is reduced across devices first.")
+
+
+def clip_for(model, params, max_grad_norm) -> float:
+    """Clip, by the method that is correct for how this model is laid out."""
+    bound = max_grad_norm if max_grad_norm else float("inf")
+    sh = sharded(model)
+    if not sh["sharded"]:
+        return float(torch.nn.utils.clip_grad_norm_(params, bound))
+    if sh["has_module_clip"]:
+        # The model's own method reduces the norm across devices first,
+        # which is what PyTorch's sharded wrapper documents and says to
+        # prefer under any sharded strategy.
+        return float(model.clip_grad_norm_(bound))
+    if max_grad_norm:
+        raise RecoveryError(SHARDED_CLIP_REFUSAL % (sh["how"],))
+    # Unclipped was asked for, so there is nothing to get wrong; the norm is
+    # still measured, and a DTensor norm reduces across the mesh itself.
+    return float(torch.nn.utils.clip_grad_norm_(params, float("inf")))
+
+
+def backward_and_clip(loss, params, max_grad_norm, optimizer, scaler=None,
+                      model=None):
     """One backward, one clip, one step, in the order that keeps the log true.
 
     With a scaler the gradients must be **unscaled before** they are clipped
     or measured, or the logged norm is the loss scale rather than the
     gradient. Returns the norm before clipping, which is what the result
     records.
+
+    ``model`` is how the clip knows whether the parameters are sharded. It
+    is optional so that an existing caller keeps working, and a caller that
+    omits it gets the single-device clip, which is correct for a
+    single-device model and is every model this project has measured.
     """
     if scaler is None:
         loss.backward()
     else:
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
-    norm = torch.nn.utils.clip_grad_norm_(
-        params, max_grad_norm if max_grad_norm else float("inf"))
+    norm = clip_for(model, params, max_grad_norm)
     if scaler is None:
         optimizer.step()
     else:
         scaler.step(optimizer)
         scaler.update()
     return float(norm)
+
+
+# ------------------------------------------- M9: the checkpointing contract
+CHECKPOINTING_SILENT_FAILURE = (
+    "after the first optimizer step every trainable parameter's gradient is "
+    "exactly 0.0, so this run would train nothing and report a loss curve "
+    "that moves. Measured: 1220 steps across two pilots did exactly that. "
+    "The usual cause is gradient checkpointing on a model whose base is "
+    "frozen: the checkpointed block's input does not require grad, so the "
+    "recomputed graph is detached and no gradient reaches the parameters "
+    "behind it. The two halves of the contract are non-reentrant "
+    "checkpointing (gradient_checkpointing_enable(gradient_checkpointing_"
+    "kwargs={'use_reentrant': False})) and enable_input_require_grads(), "
+    "and recover(grad_checkpointing=True) applies both. If you enabled "
+    "checkpointing yourself, apply both or let recover() do it.")
+
+
+def prepare_gradient_checkpointing(model) -> dict:
+    """Enable checkpointing with BOTH halves of its contract, and say so.
+
+    The second half is the one callers miss, and missing it is silent: with
+    a frozen base and reentrant checkpointing the gradient is exactly 0.0
+    and the loss curve still moves, because the loss is computed from a
+    forward that works.
+    """
+    rec = {"requested": True, "checkpointing_enabled": False,
+           "use_reentrant": False, "input_require_grads": False}
+    enable = getattr(model, "gradient_checkpointing_enable", None)
+    if not callable(enable):
+        raise RecoveryError(
+            "recover(grad_checkpointing=True) needs a model with "
+            "gradient_checkpointing_enable(), which is what transformers "
+            "models have. This model has none, so checkpointing cannot be "
+            "turned on and is not silently skipped.")
+    try:
+        enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    except TypeError:
+        # An older signature. Reentrant checkpointing is the half that makes
+        # the failure silent, so it is reported rather than accepted.
+        enable()
+        rec["use_reentrant"] = None
+        rec["note"] = ("this model's gradient_checkpointing_enable() does "
+                       "not take gradient_checkpointing_kwargs, so whether "
+                       "the reentrant path is in use is not known from here")
+    rec["checkpointing_enabled"] = True
+    frozen = any(not p.requires_grad for p in model.parameters())
+    req = getattr(model, "enable_input_require_grads", None)
+    if callable(req):
+        req()
+        rec["input_require_grads"] = True
+    elif frozen:
+        raise RecoveryError(
+            "this model has frozen parameters and gradient checkpointing "
+            "was asked for, but it has no enable_input_require_grads(). "
+            "Without it the checkpointed block's input does not require "
+            "grad, the recomputed graph is detached, and the run trains "
+            "nothing while reporting a loss curve that moves. " +
+            CHECKPOINTING_SILENT_FAILURE)
+    rec["frozen_parameters_present"] = frozen
+    return rec
+
+
+def check_gradients_reach_parameters(params, step: int) -> None:
+    """Raise when nothing got a gradient. Called once, after the first step.
+
+    Cheap -- one pass over the gradients that already exist -- and it is the
+    only check that can tell "the loss moved" from "the model learned".
+    """
+    seen = False
+    for p in params:
+        g = p.grad
+        if g is None:
+            continue
+        seen = True
+        if float(g.detach().abs().sum()) != 0.0:
+            return
+    if not seen:
+        raise RecoveryError(
+            "after the optimizer step at step %d not one trainable "
+            "parameter has a gradient at all. " % step
+            + CHECKPOINTING_SILENT_FAILURE)
+    raise RecoveryError("at step %d: " % step + CHECKPOINTING_SILENT_FAILURE)
 
 
 def autocast_for(device_type: str, amp_dtype):
@@ -510,6 +998,63 @@ def passes(dataset, batch_size: int, shuffle, seed: int) -> tuple:
     return (lambda epoch=0: _iter_data(dataset, batch_size)), "dataset's own"
 
 
+SEED_DEAD = (
+    "seed=%d and seed=%d produce the BYTE-IDENTICAL visitation order over "
+    "this dataset, so the seed does not reach data sampling and every "
+    "'seed' of this run is the same run. Measured: one campaign produced 55 "
+    "bit-identical cells over ten seeds this way, and the spread it "
+    "reported was a spread of nothing. Either the dataset is a single batch "
+    "or a sampler is ignoring the generator. Pass shuffle=False if a fixed "
+    "order is what you want, which is recorded as such and is how a "
+    "published run that walked its data in order is reproduced.")
+
+
+def sampling_order_digest(dataset, shuffle, seed):
+    """SHA-256 of the first epoch's visitation order, or ``None``.
+
+    Indices only, never data: on ImageNet-1k at batch 64 a single epoch of
+    batches is 770 GB, and the point of this check is that it costs nothing.
+    ``None`` means the order does not depend on the seed **by construction**
+    -- ``shuffle=False``, or a dataset that is only iterable -- which is a
+    different thing from a seed that was supposed to reach sampling and did
+    not, and the record keeps them apart.
+    """
+    import hashlib
+
+    if not shuffle:
+        return None
+    g = torch.Generator().manual_seed(int(seed))
+    if _is_indexable(dataset):
+        order = torch.randperm(len(dataset), generator=g).tolist()
+    elif not hasattr(dataset, "__iter__"):
+        from torch.utils.data import RandomSampler
+        order = list(RandomSampler(dataset, generator=g))
+    else:
+        return None
+    return hashlib.sha256(repr(order).encode("utf-8")).hexdigest()
+
+
+def check_seed_reaches_sampling(dataset, shuffle, seed) -> dict:
+    """Raise when two seeds walk the data identically. Free, and it executes.
+
+    Compared against ``seed + 1`` rather than against a stored digest,
+    because what is being asserted is that the seed is a live input to this
+    dataset and this sampler, here, now.
+    """
+    here = sampling_order_digest(dataset, shuffle, seed)
+    if here is None:
+        return {"order_digest": None, "seed_reaches_sampling": None,
+                "why": ("the visitation order does not depend on the seed by "
+                        "construction: shuffle is off, or the dataset is "
+                        "only iterable and keeps its own order")}
+    other = sampling_order_digest(dataset, shuffle, int(seed) + 1)
+    if here == other:
+        raise RecoveryError(SEED_DEAD % (int(seed), int(seed) + 1))
+    return {"order_digest": here, "seed_reaches_sampling": True,
+            "why": "seed=%d and seed=%d walk the data differently"
+                   % (int(seed), int(seed) + 1)}
+
+
 def _steps_per_epoch(dataset, batch_size, fresh) -> tuple:
     """``(batches per epoch, the first batch)``, without keeping the rest.
 
@@ -564,7 +1109,8 @@ def recover_model(model, train_dataset, *,
                   domain: str,
                   epochs=UNSET,
                   tokens: Optional[int] = None,
-                  lr: float = 5e-5,
+                  lr: Optional[float] = None,
+                  recipe: Optional[str] = None,
                   head_lr_multiplier: float = ARCHIVED_HEAD_LR_MULTIPLIER,
                   weight_decay: float = 0.05,
                   batch_size: int = 8,
@@ -578,6 +1124,9 @@ def recover_model(model, train_dataset, *,
                   masks: Optional[dict] = None,
                   enforce_masks: bool = True,
                   amp_dtype=None,
+                  attention_policy: str = "select_or_refuse",
+                  grad_checkpointing: bool = False,
+                  check_seed: bool = True,
                   shuffle: bool = True,
                   seed: int = 0,
                   device=None,
@@ -624,6 +1173,46 @@ def recover_model(model, train_dataset, *,
     accelerator without bfloat16 raises rather than substituting: see
     :func:`select_precision`.
 
+    ``lr`` has **no default**, and that is the v0.8.0 fix rather than an
+    omission: it defaulted to ``5e-5``, the archived *vision* backbone rate,
+    for every model at every scale, and on a 7B decoder that rate drove a
+    recovery from 2.19 to 6.79 nats mid-run where the same recipe at 1e-5
+    trained normally. Pass ``lr=`` or name a measured ``recipe=``:
+    ``"decoder_1_over_width"`` computes it from this model's own width
+    (1.0e-5 at hidden 1536, the only width a probe validated, scaled by
+    ``1536/hidden``) and ``"vision_archived"`` is the flat 5.0e-5 with the
+    head at 20x. Omit both and the error names what each would have given
+    for this model. Whichever route is taken, the rate, the recipe, the
+    width and **whether a probe validated it at that width** go into the
+    record.
+
+    ``grad_norm_bound`` is **1e10** as of v0.8.0 and was 1e4. The two
+    measured populations are eleven orders of magnitude apart, so the bound
+    sits in the gap: past it recovery raises, between the worst healthy
+    observation (7993) and it recovery **reports and continues**, and a
+    non-finite norm is an unconditional stop at any bound. The old value had
+    a factor of twenty of margin on one side and refused two thirds of one
+    sweep of runs that would have succeeded.
+
+    ``attention_policy`` is ``"select_or_refuse"``: on a ROCm accelerator
+    under autocast with a non-eager attention implementation, recovery asks
+    the model to switch to eager, **re-reads the config, and refuses if the
+    switch did not take**. That combination is measured to return finite
+    logits with corrupted gradients, so a forward-only check passes and the
+    run reports the majority class. ``"off"`` proceeds and records that the
+    caller said so.
+
+    ``grad_checkpointing=True`` applies **both** halves of the contract --
+    non-reentrant checkpointing and ``enable_input_require_grads()`` -- and
+    whatever the caller enabled, the first optimizer step is checked for a
+    gradient that is exactly zero everywhere, which is what 1220 steps
+    across two pilots silently did.
+
+    ``check_seed`` compares this seed's visitation order against the next
+    seed's, from indices alone, and raises if they are identical: a seed that
+    does not reach data sampling makes every seed of a sweep the same run,
+    and one campaign produced 55 bit-identical cells that way.
+
     ``masks`` may be supplied by the caller (``{parameter name: bool tensor}``
     of the weights to keep non-zero); if it is ``None`` and
     ``preserve_sparsity`` is set, the zero pattern of the model as handed in is
@@ -650,8 +1239,22 @@ def recover_model(model, train_dataset, *,
     if tokens is not None and tokens < 1:
         raise ValueError("tokens must be at least 1")
 
+    lr_rec = resolve_lr(model, lr, recipe)
+    lr = lr_rec["lr"]
+    logger.info("recovery learning rate %.17g: %s", lr, lr_rec["why"])
+    if lr_rec.get("probed") is False:
+        logger.warning(
+            "recovery learning rate %.17g is DECLARED from the measured "
+            "1/width rule and was not validated by a probe at hidden %s. "
+            "The probed widths are %s. The record says so.",
+            lr, lr_rec["hidden_size"], (DECODER_LR_PROBED_WIDTHS,))
+
     device = device or next(model.parameters()).device
     torch.manual_seed(seed)
+    seed_rec = (check_seed_reaches_sampling(train_dataset, shuffle, seed)
+                if check_seed else
+                {"order_digest": None, "seed_reaches_sampling": None,
+                 "why": "not checked: check_seed=False"})
     fresh, order_label = passes(train_dataset, batch_size, shuffle, seed)
     steps_per_epoch, first = _steps_per_epoch(train_dataset, batch_size, fresh)
     if not steps_per_epoch:
@@ -696,8 +1299,23 @@ def recover_model(model, train_dataset, *,
         # different precision from the archived one is not comparable with it,
         # and nothing in the output would have said so.
         logger.warning("recovery precision: %s", amp_note)
+    # Before the first forward, not after a diverged run: the combination
+    # this refuses produces finite logits, so nothing later in the loop can
+    # tell it apart from a model that is simply hard to train.
+    attn_rec = ensure_safe_attention(model, amp_dtype, device.type,
+                                     attention_policy)
+    ckpt_rec = (prepare_gradient_checkpointing(model) if grad_checkpointing
+                else {"requested": False})
     autocast = autocast_for(device.type, amp_dtype)
     scaler = (torch.amp.GradScaler(device.type) if needs_scaler else None)
+    unobserved: list = []
+
+    def _unobserved(st, nm):
+        unobserved.append({"step": st, "grad_norm": nm})
+        if len(unobserved) == 1:
+            logger.warning(GRADIENT_NORM_UNOBSERVED, st, nm,
+                           GRADIENT_NORM_OBSERVED_HEALTHY_MAX,
+                           GRADIENT_NORM_OBSERVED_EXPLOSION_MIN)
     loss_curve: list = []
     grad_norms: list = []
     lr_curve: list = []
@@ -735,11 +1353,17 @@ def recover_model(model, train_dataset, *,
                 # scaling anything.
                 lr_curve.append(float(opt.param_groups[0]["lr"]))
                 norm = backward_and_clip(loss, params, max_grad_norm, opt,
-                                         scaler)
+                                         scaler, model=model)
                 grad_norms.append(norm)
                 # On the FIRST offending step, not on a summary at the end.
                 check_gradient_norm(norm, step, model, amp_dtype,
-                                    grad_norm_bound)
+                                    grad_norm_bound,
+                                    on_unobserved=_unobserved)
+                if step == 0:
+                    # The one check that can tell "the loss moved" from "the
+                    # model learned". Before zero_grad, which is the only
+                    # moment the gradients exist to be looked at.
+                    check_gradients_reach_parameters(params, step)
                 opt.zero_grad(set_to_none=True)
                 # Not after the final optimizer step. Both schedules are
                 # unclamped past the planned end, exactly as torch's is, where
@@ -783,11 +1407,23 @@ def recover_model(model, train_dataset, *,
         "epochs": epochs, "tokens": tokens, "tokens_seen": tokens_seen,
         "steps": step, "total_steps_planned": total_steps,
         "batch_size": batch_size, "lr": lr,
+        "lr_recipe": lr_rec["recipe"],
+        "lr_source": lr_rec["source"],
+        "lr_why": lr_rec["why"],
+        "lr_probed_at_this_width": lr_rec["probed"],
+        "hidden_size": lr_rec["hidden_size"],
         "shuffle": bool(shuffle), "order": order_label,
+        "sampling": seed_rec,
         "head_lr_multiplier": head_lr_multiplier,
         "max_grad_norm": max_grad_norm,
         "grad_norm_bound": grad_norm_bound,
         "attention": describe_attention(model),
+        "attention_check": attn_rec,
+        "gradient_checkpointing": ckpt_rec,
+        "sharded": sharded(model),
+        "grad_norm_unobserved_steps": len(unobserved),
+        "grad_norm_unobserved": unobserved[:16],
+        "grad_norm_observed_healthy_max": GRADIENT_NORM_OBSERVED_HEALTHY_MAX,
         "amp_dtype": (None if amp_dtype is None else str(amp_dtype)),
         "amp_requested": (None if amp_requested is None else str(amp_requested)),
         "amp_note": amp_note,

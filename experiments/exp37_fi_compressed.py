@@ -59,7 +59,7 @@ for _p in (str(_HERE.parent / "scripts"), str(_HERE)):
 import run_sal_qat_prototype as P                                  # noqa: E402
 from exp23_baselines import magnitude_heads                        # noqa: E402
 from exp33_sparse_core import (attention_linear_layers,            # noqa: E402
-                               linear_layers, prune_model, sparsity_report)
+                               linear_layers, prune_model)
 
 DATASET = "evanarlian/imagenet_1k_resized_256"
 # FI's own probe size. 500 is sal.fi's default and what every published scan
@@ -168,9 +168,10 @@ def build_tier_a(pretrained, calib, device, log, skip=()):
             "heads_removed": len(pairs)}
 
     # ---- sparse: every node kept, weights zeroed ----------------------- #
-    attn = attention_linear_layers(pretrained)
-    whole = {n: l for n, l in linear_layers(pretrained).items()
-             if l.weight.dim() == 2 and "classifier" not in n}
+    # The target sets are built per arm from that arm's own copy in the
+    # loop below, because each arm prunes a separate model. Two sets
+    # built here from `pretrained` sat unused, and would have pruned
+    # the wrong object if anyone had reached for them.
     # The matched sparsities are exp33's: attn 0.50 and whole 0.1667 both
     # remove 16.35% of the model, the same share structured P50 removes.
     for method in ("wanda", "sparsegpt"):
@@ -182,7 +183,7 @@ def build_tier_a(pretrained, calib, device, log, skip=()):
                 continue
             model = copy.deepcopy(pretrained).to(device)
             target = (attention_linear_layers(model) if "attn" in scope else
-                      {n: l for n, l in linear_layers(model).items()
+                      {n: lyr for n, lyr in linear_layers(model).items()
                        if "classifier" not in n})
             prunen, prunem = nm if nm else (0, 0)
             t0 = time.time()

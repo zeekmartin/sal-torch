@@ -1073,7 +1073,7 @@ def benchmark(original, model, control_model, drophead_model, loaders,
         """
         import copy as _copy
 
-        from sal import SALConfig, arch_support
+        from sal import SALConfig
         from sal.masker import HeadMasker
 
         m = _copy.deepcopy(trained)
@@ -1399,10 +1399,14 @@ def main(argv=None):
                            scan_after.fi_score, original, model, probe_image)
 
     payload = {
-        "model": MODEL_ID, "dataset": DATASET_ID, "smoke": args.smoke,
+        # `dataset`, `batch_size` and `vram_gb` are set further down
+        # this same literal and those are the values Python kept, so
+        # the duplicates that stood here are gone rather than the
+        # survivors. The record is byte-identical to what it was.
+        "model": MODEL_ID, "smoke": args.smoke,
         "seed": args.seed, "epochs": epochs, "mask_ratio": args.mask_ratio,
-        "patch_mask_ratio": PATCH_MASK_RATIO, "batch_size": batch_size,
-        "gradient_checkpointing": grad_ckpt, "vram_gb": round(vram, 1),
+        "patch_mask_ratio": PATCH_MASK_RATIO,
+        "gradient_checkpointing": grad_ckpt,
         "device": str(device),
         "fi_caveat": "FI is comparable only between models with the same head "
                      "count. Masked heads emit zero signatures, carry no edges, "

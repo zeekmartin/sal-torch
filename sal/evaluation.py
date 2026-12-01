@@ -298,6 +298,108 @@ def representation_similarity(model_a: nn.Module, model_b: nn.Module, dataloader
 
 
 # ------------------------------------------------------------------ the budget
+def device_name(device) -> Optional[str]:
+    """What hardware this was timed on, or ``None`` if nothing answers.
+
+    A GPU latency without its device name is not a number and a CPU latency
+    without its core count is not one either. ``None`` reads as absent
+    rather than as a guess.
+    """
+    dev = str(device)
+    if dev.startswith("cuda"):
+        try:
+            return torch.cuda.get_device_name(0)
+        except Exception:                               # noqa: BLE001
+            return None
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.lower().startswith("model name"):
+                    got = line.split(":", 1)[1].strip()
+                    if got:
+                        return got
+    except OSError:
+        pass
+    import platform
+    return platform.processor() or None
+
+
+def latency_detail(model: nn.Module, input_shape=(1, 3, 224, 224),
+                   device="cuda", warmup: int = 10, runs: int = 100,
+                   input_fn: Optional[Callable] = None) -> dict:
+    """Single-forward latency, with the count, the spread and the hardware.
+
+    A median on its own is a claim with no way to check it. **Measured: a
+    MIOpen first step cost 58.4 s against a 1.913 s median on the same
+    model**, a factor of thirty, so whether the warmup was discarded and how
+    many observations the median rests on decide whether the number means
+    anything. All of it is returned:
+
+    ``median_ms``
+        what to quote, and what :func:`measure_latency` returns.
+    ``p05_ms`` / ``p95_ms`` / ``min_ms`` / ``max_ms`` / ``sd_ms``
+        the spread. A median whose p05 and p95 are a factor of two apart is
+        not a steady state, and nothing in a single float says so.
+    ``runs`` / ``warmup``
+        the count the median rests on, and how many observations were
+        thrown away before it. The discarded ones are **not** included in
+        any statistic here, which is the thing the mean used to hide.
+    ``device`` / ``device_name`` / ``threads``
+        the hardware, so the figure is comparable with another one.
+    """
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError(
+            "latency_detail(device='cuda') but no CUDA device is available. "
+            "Pass device='cpu'.")
+
+    original_device = _model_device(model)
+    was_training = model.training
+    model.eval().to(device)
+    try:
+        inputs = input_fn(device) if input_fn else torch.randn(*input_shape, device=device)
+        sync = torch.cuda.synchronize if device == "cuda" else lambda: None
+
+        with torch.no_grad():
+            warm = []
+            for _ in range(warmup):
+                t0 = time.perf_counter()
+                _forward(model, inputs)
+                warm.append((time.perf_counter() - t0) * 1000.0)
+            sync()
+            times = []
+            for _ in range(runs):
+                t0 = time.perf_counter()
+                _forward(model, inputs)
+                sync()
+                times.append((time.perf_counter() - t0) * 1000.0)
+    finally:
+        model.to(original_device)
+        model.train(was_training)
+
+    arr = np.asarray(times, dtype=float)
+    return {
+        "median_ms": float(np.median(arr)),
+        "mean_ms": float(arr.mean()),
+        "sd_ms": float(arr.std(ddof=1)) if len(arr) > 1 else 0.0,
+        "min_ms": float(arr.min()),
+        "max_ms": float(arr.max()),
+        "p05_ms": float(np.percentile(arr, 5)),
+        "p95_ms": float(np.percentile(arr, 95)),
+        "runs": int(len(arr)),
+        "warmup": int(warmup),
+        "warmup_discarded": True,
+        "warmup_max_ms": (float(max(warm)) if warm else None),
+        "device": str(device),
+        "device_name": device_name(device),
+        "threads": int(torch.get_num_threads()),
+        "batch": (int(input_shape[0]) if input_fn is None and input_shape
+                  else None),
+        "statistic": ("the median of `runs` timed forwards, with the first "
+                      "`warmup` discarded and excluded from every figure "
+                      "here"),
+    }
+
+
 def measure_latency(model: nn.Module, input_shape=(1, 3, 224, 224), device="cuda",
                     warmup: int = 10, runs: int = 100,
                     input_fn: Optional[Callable] = None) -> float:
@@ -309,33 +411,13 @@ def measure_latency(model: nn.Module, input_shape=(1, 3, 224, 224), device="cuda
     The model is moved to ``device`` for the measurement and moved back
     afterwards. ``input_fn(device) -> inputs`` supplies non-image inputs (a dict
     of token ids, say); otherwise a random tensor of ``input_shape`` is used.
+
+    This returns one float and therefore says neither how many observations
+    it rests on nor how far apart they were. :func:`latency_detail` is the
+    same measurement with both, and is what the reports use.
     """
-    if device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError(
-            "measure_latency(device='cuda') but no CUDA device is available. "
-            "Pass device='cpu'.")
-
-    original_device = _model_device(model)
-    was_training = model.training
-    model.eval().to(device)
-    try:
-        inputs = input_fn(device) if input_fn else torch.randn(*input_shape, device=device)
-        sync = torch.cuda.synchronize if device == "cuda" else lambda: None
-
-        with torch.no_grad():
-            for _ in range(warmup):
-                _forward(model, inputs)
-            sync()
-            times = []
-            for _ in range(runs):
-                t0 = time.perf_counter()
-                _forward(model, inputs)
-                sync()
-                times.append((time.perf_counter() - t0) * 1000.0)
-    finally:
-        model.to(original_device)
-        model.train(was_training)
-    return float(np.median(times))
+    return latency_detail(model, input_shape, device, warmup, runs,
+                          input_fn)["median_ms"]
 
 
 def count_params(model: nn.Module, only_trainable: bool = False) -> int:
@@ -392,6 +474,7 @@ def compression_report(original_model: nn.Module, compressed_model: nn.Module,
         "latency_cpu_ms_original": None,
         "latency_gpu_ms": None,
         "latency_gpu_ms_original": None,
+        "latency_detail": {},
         "fi_before": None,
         "fi_after": None,
     }

@@ -5,7 +5,6 @@ neither SAL nor the masker. This replays the same data and the same optimizer
 step for a few dozen steps and prints where the first non-finite value appears,
 under each attention implementation. The suspect is SDPA on ROCm.
 """
-import sys
 
 import torch
 import torch.nn as nn

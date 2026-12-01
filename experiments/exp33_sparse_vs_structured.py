@@ -77,7 +77,7 @@ for _p in (str(SCRIPTS), str(HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from exp23_baselines import magnitude_heads, recover  # noqa: E402
+from exp23_baselines import recover  # noqa: E402
 from exp33_sparse_core import (attention_linear_layers, linear_layers,  # noqa: E402
                                prune_model, sparsity_report)
 
@@ -134,37 +134,37 @@ def matched_sparsity(model, scope: str, head_ratio: float) -> tuple[float, dict]
     ``whole`` spreads the same absolute count over every linear layer.
     """
     attn = attention_linear_layers(model)
-    attn_params = sum(l.weight.numel() for l in attn.values())
+    attn_params = sum(lyr.weight.numel() for lyr in attn.values())
     target_removed = head_ratio * attn_params
 
     if scope == "attn":
         layers, sparsity = attn, head_ratio
     else:
-        layers = {n: l for n, l in linear_layers(model).items()
-                  if l.weight.dim() == 2 and l.out_features > 1}
+        layers = {n: lyr for n, lyr in linear_layers(model).items()
+                  if lyr.weight.dim() == 2 and lyr.out_features > 1}
         # The classifier head is tiny and task-critical; pruning it is not what
         # "whole model" is asking about, so it stays out of the target set.
-        layers = {n: l for n, l in layers.items() if "classifier" not in n}
-        total = sum(l.weight.numel() for l in layers.values())
+        layers = {n: lyr for n, lyr in layers.items() if "classifier" not in n}
+        total = sum(lyr.weight.numel() for lyr in layers.values())
         sparsity = target_removed / total
     detail = {"scope": scope, "head_ratio": head_ratio,
               "attn_weight_params": attn_params,
               "target_removed_params": int(target_removed),
               "target_layers": len(layers),
-              "target_layer_params": sum(l.weight.numel() for l in layers.values()),
+              "target_layer_params": sum(lyr.weight.numel() for lyr in layers.values()),
               "matched_sparsity": sparsity}
     return sparsity, detail
 
 
 def capture_masks(layers: dict) -> dict:
     """Which weights are zero right after pruning — the mask recovery must keep."""
-    return {n: (l.weight.data != 0) for n, l in layers.items()}
+    return {n: (lyr.weight.data != 0) for n, lyr in layers.items()}
 
 
 def reapply_masks(layers: dict, masks: dict):
     with torch.no_grad():
-        for n, l in layers.items():
-            l.weight.data *= masks[n]
+        for n, lyr in layers.items():
+            lyr.weight.data *= masks[n]
 
 
 def recover_sparse(model, layers, masks, train_split, epochs, args, device,
@@ -177,12 +177,12 @@ def recover_sparse(model, layers, masks, train_split, epochs, args, device,
     final re-apply catches anything weight decay moved.
     """
     handles = []
-    for n, l in layers.items():
+    for n, lyr in layers.items():
         m = masks[n]
 
         def hook(grad, _m=m):
             return grad * _m
-        handles.append(l.weight.register_hook(hook))
+        handles.append(lyr.weight.register_hook(hook))
 
     t0 = time.time()
     losses = recover(model, train_split, epochs, args.batch_size, args.seed,
@@ -353,7 +353,7 @@ def main(argv=None):
                 "tensor cores)" if nm else
                 "none by construction (weights masked, not removed)")
             layers = (attention_linear_layers(model) if scope == "attn"
-                      else {n: l for n, l in linear_layers(model).items()
+                      else {n: lyr for n, lyr in linear_layers(model).items()
                             if "classifier" not in n})
             log(f"    {detail['structure']}"
                 + (f" {nm}" if nm else f", matched sparsity {sparsity:.4f}")

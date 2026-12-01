@@ -88,33 +88,119 @@ def _iter_batches(dataset, batch_size):
     return _iter_data(dataset, batch_size)
 
 
+#: Logged when a batch's logits alone would dominate the device. Measured:
+#: at batch 4, sequence 2048 and a vocabulary of 152 064, one fp32 logits
+#: tensor is **4.64 GiB**, and cross-entropy needs more than one of them.
+LOGITS_BUDGET_WARNING = (
+    "one evaluation batch's logits are about %.2f GiB in fp32 (%d rows x %d "
+    "positions x %d classes), and the loss needs more than one copy of "
+    "them. Pass eval_chunk= (rows per forward) to split the batch, or a "
+    "smaller batch_size. The split changes the measurement only by "
+    "floating-point association: the per-row losses are re-weighted by the "
+    "tokens each piece scored, so equal-length rows give the same number.")
+
+
+def _logits_gib(batch, model) -> tuple:
+    """``(GiB, rows, positions, classes)`` for one batch's fp32 logits."""
+    if not isinstance(batch, dict) or "input_ids" not in batch:
+        return (0.0, 0, 0, 0)
+    ids = batch["input_ids"]
+    if ids.dim() < 2:
+        return (0.0, 0, 0, 0)
+    rows, pos = int(ids.shape[0]), int(ids.shape[1])
+    cfg = getattr(model, "config", None)
+    classes = int(getattr(cfg, "vocab_size", 0) or 0)
+    if not classes:
+        return (0.0, rows, pos, 0)
+    return (rows * pos * classes * 4 / (1024 ** 3), rows, pos, classes)
+
+
+def _chunks(batch, chunk):
+    """``batch`` split into pieces of at most ``chunk`` rows, or itself."""
+    if not chunk or not isinstance(batch, dict):
+        return [batch]
+    n = len(next(iter(batch.values())))
+    if n <= chunk:
+        return [batch]
+    return [{k: (v[i:i + chunk] if torch.is_tensor(v) else v)
+             for k, v in batch.items()} for i in range(0, n, chunk)]
+
+
 def _evaluate(model, dataset, metric: str, batch_size: int,
-              max_batches: Optional[int] = None) -> float:
-    """Clean evaluation loop. Returns accuracy (higher better) or loss (lower better)."""
+              max_batches: Optional[int] = None, eval_chunk=None) -> float:
+    """Clean evaluation loop. Returns accuracy (higher better) or loss (lower better).
+
+    ``eval_chunk`` bounds the rows per forward. It is ``None`` by default, so
+    the default path is bit-for-bit what every published figure in this
+    project was measured with; with it set, the loss is averaged over the
+    pieces **weighted by the tokens each piece scored**, which is the same
+    number for equal-length rows and the right one when they differ.
+
+    A batch whose logits alone would dominate the device is warned about and
+    named, rather than being left to an out-of-memory kill: at batch 4,
+    sequence 2048 and a 152 064-token vocabulary one fp32 logits tensor is
+    4.64 GiB.
+    """
     from sal.fi import _to_dev
     model.eval()
     device = _device_of(model)
     correct = total = 0
-    loss_sum, n_loss = 0.0, 0
+    loss_sum, loss_weight = 0.0, 0.0
+    warned = False
     with torch.no_grad():
         for i, batch in enumerate(_iter_batches(dataset, batch_size)):
             if max_batches is not None and i >= max_batches:
                 break
-            batch = _to_dev(batch, device)
-            out = model(**batch) if isinstance(batch, dict) else model(batch)
-            if metric == "accuracy":
-                logits = out.logits if hasattr(out, "logits") else out
-                labels = batch["labels"]
-                preds = logits.argmax(dim=-1)
-                correct += int((preds == labels).sum().item())
-                total += int(labels.numel())
-            else:
-                loss = out.loss if hasattr(out, "loss") else out
-                loss_sum += float(loss)
-                n_loss += 1
+            if not warned and eval_chunk is None:
+                gib, rows, pos, classes = _logits_gib(batch, model)
+                if gib >= 1.0:
+                    logger.warning(LOGITS_BUDGET_WARNING,
+                                   gib, rows, pos, classes)
+                warned = True
+            for piece in _chunks(batch, eval_chunk):
+                piece = _to_dev(piece, device)
+                out = (model(**piece) if isinstance(piece, dict)
+                       else model(piece))
+                if metric == "accuracy":
+                    logits = out.logits if hasattr(out, "logits") else out
+                    labels = piece["labels"]
+                    preds = logits.argmax(dim=-1)
+                    correct += int((preds == labels).sum().item())
+                    total += int(labels.numel())
+                else:
+                    loss = out.loss if hasattr(out, "loss") else out
+                    if eval_chunk is None:
+                        # Unweighted, exactly as before: one batch, one
+                        # observation. Not re-derived, so no landed figure
+                        # moves on a path nobody asked to change.
+                        loss_sum += float(loss)
+                        loss_weight += 1.0
+                    else:
+                        w = float(_scored_tokens(piece))
+                        loss_sum += float(loss) * w
+                        loss_weight += w
+                del out
     if metric == "accuracy":
         return correct / max(total, 1)
-    return loss_sum / max(n_loss, 1)
+    return loss_sum / max(loss_weight, 1.0)
+
+
+def _scored_tokens(piece) -> int:
+    """How many targets this piece contributed to a causal-LM loss.
+
+    ``labels.numel()`` minus one shifted target per row, which is what a
+    causal objective actually scores, so two pieces of unequal length are
+    weighted by what each one measured rather than by how many rows it had.
+    """
+    labels = piece.get("labels") if isinstance(piece, dict) else None
+    if labels is None or not torch.is_tensor(labels):
+        ids = piece.get("input_ids") if isinstance(piece, dict) else None
+        if ids is None or not torch.is_tensor(ids):
+            return 1
+        labels = ids
+    if labels.dim() < 2:
+        return int(labels.numel())
+    return int(labels.numel() - labels.shape[0])
 
 
 # ------------------------------------------------------------------ quantization

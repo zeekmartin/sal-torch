@@ -290,7 +290,7 @@ def run_cell(model, eval_data, train_data, *, strategy, seed, pruning,
     # a result the scorer will refuse.
     if role not in CELL_ROLES:
         raise ValueError("role must be one of %s, got %r" % (CELL_ROLES, role))
-    from sal import CompressionPipeline, RecoveryControl
+    from sal import CompressionPipeline
 
     t0 = time.time()
     rec_kwargs = dict(epochs=epochs, domain="ImageNet-1k train split, the "

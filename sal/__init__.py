@@ -3,7 +3,7 @@
 (c) 2026 Cognitive Engineering — cognitive-engineering.dev
 Licensed under BSL 1.1.
 """
-__version__ = "0.7.1"
+__version__ = "0.8.0"
 
 from sal.config import SALConfig
 from sal.masker import HeadMasker
@@ -21,6 +21,9 @@ from sal.slicing import slice_heads, SlicingError
 from sal.quantize import quantize, quantize_info, QuantizationError
 from sal.sparsity import (prune_unstructured, prune_2of4,
                           SparsityError, sparsity_report)
+from sal.ffn import (prune_ffn_neurons, select_ffn_neurons,
+                     mask_ffn_neurons, ffn_blocks, ffn_report, FFNError,
+                     FFN_CRITERIA)
 from sal.pipeline import (CompressionPipeline, CompressionReport,
                           PipelineError, ProbeSummary)
 from sal.recovery import RecoveryControl, RecoveryError, recover_model
@@ -66,6 +69,8 @@ __all__ = ["SALConfig", "SALCallback", "SALTrainer", "HeadMasker",
            "quantize", "quantize_info", "QuantizationError",
            "prune_unstructured", "prune_2of4", "SparsityError",
            "sparsity_report",
+           "prune_ffn_neurons", "select_ffn_neurons", "mask_ffn_neurons",
+           "ffn_blocks", "ffn_report", "FFNError", "FFN_CRITERIA",
            "CompressionPipeline", "CompressionReport", "PipelineError",
            "ProbeSummary",
            "RecoveryControl", "RecoveryError", "recover_model",

@@ -79,6 +79,10 @@ __all__ = ["prune_unstructured", "prune_2of4", "SparsityError",
            "prune_model", "linear_layers",
            "attention_linear_layers", "sparsity_report"]
 
+#: Rows per calibration forward when nothing is passed: the whole batch, so
+#: the default is bit-for-bit what every published figure was measured with.
+DEFAULT_CALIB_CHUNK = None
+
 BLOCKSIZE = 128
 PERCDAMP = 0.01
 
@@ -297,7 +301,8 @@ def sparsity_report(model: nn.Module, layers: dict | None = None) -> dict:
 @torch.no_grad()
 
 def _prune_in_groups(model, layers, calib_batches, method, sparsity,
-                     device, log, prunen, prunem, group_size):
+                     device, log, prunen, prunem, group_size,
+                     calib_chunk=None):
     """``prune_model`` over groups of targets, one calibration pass each.
 
     Buffers each group's pruned weights on CPU and restores the originals
@@ -330,7 +335,8 @@ def _prune_in_groups(model, layers, calib_batches, method, sparsity,
         originals = {n: sub[n].weight.data.detach().clone() for n in group}
         r = prune_model(model, sub, calib_batches, method, sparsity,
                         device=device, log=(lambda *a, **k: None),
-                        prunen=prunen, prunem=prunem)
+                        prunen=prunen, prunem=prunem,
+                        calib_chunk=calib_chunk)
         for n in group:
             pruned_weights[n] = sub[n].weight.data.detach().to("cpu").clone()
             sub[n].weight.data.copy_(originals[n])
@@ -380,9 +386,36 @@ def _prune_in_groups(model, layers, calib_batches, method, sparsity,
     return report
 
 
+def _calib_chunks(batch, chunk):
+    """``batch`` split into pieces of at most ``chunk`` rows, or itself.
+
+    S3: the calibration forward holds a whole batch of attention weights,
+    which at sequence 2048 is the largest single allocation in the pass and
+    has nothing to do with the Hessians ``group_size`` already bounds. The
+    split changes nothing it computes: every pruner accumulates over rows,
+    so ``add_batch`` on two halves and on the whole are the same running sum
+    -- ``tests/test_sparsity_chunking.py`` pins that at ``atol=0.0``.
+    """
+    if not chunk:
+        return [batch]
+    if isinstance(batch, dict):
+        n = len(next(iter(batch.values())))
+        if n <= chunk:
+            return [batch]
+        return [{k: (v[i:i + chunk] if torch.is_tensor(v) else v)
+                 for k, v in batch.items()}
+                for i in range(0, n, chunk)]
+    x = batch[0] if isinstance(batch, (tuple, list)) else batch
+    if len(x) <= chunk:
+        return [batch]
+    return [x[i:i + chunk] for i in range(0, len(x), chunk)]
+
+
+@torch.no_grad()
 def prune_model(model: nn.Module, layers: dict, calib_batches, method: str,
                 sparsity: float, device=None, log=print, prunen: int = 0,
-                prunem: int = 0, group_size: int | None = None) -> dict:
+                prunem: int = 0, group_size: int | None = None,
+                calib_chunk: int | None = None) -> dict:
     """Prune ``layers`` with ``method`` at ``sparsity``.
 
     Both methods need the *input* to each target layer, so every target gets a
@@ -407,12 +440,23 @@ def prune_model(model: nn.Module, layers: dict, calib_batches, method: str,
     and every figure this campaign has published was measured the other
     way. ``tests/test_sparse_grouping.py`` pins that grouped and
     whole-model passes produce bit-identical masks and weights.
+
+    ``@torch.no_grad()`` sits on this function as of v0.8.0. It did not, and
+    :func:`_prune_in_groups` did, which meant the DEFAULT path of
+    :func:`prune_unstructured` and :func:`prune_2of4` -- this function's own
+    fall-through loop -- ran its calibration forward with the autograd graph
+    being built, holding every intermediate activation of the whole model for
+    a pass whose result is thrown away. Verified by execution, not by
+    reading.
+
+    ``calib_chunk`` bounds the rows per forward without changing what the
+    pass computes; see :func:`_calib_chunks`.
     """
     assert method in ("sparsegpt", "wanda"), method
     if group_size:
         return _prune_in_groups(model, layers, calib_batches, method,
                                 sparsity, device, log, prunen, prunem,
-                                group_size)
+                                group_size, calib_chunk)
     cls = SparseGPTPruner if method == "sparsegpt" else WandaPruner
     pruners = {name: cls(lyr) for name, lyr in layers.items()}
 
@@ -426,16 +470,17 @@ def prune_model(model: nn.Module, layers: dict, calib_batches, method: str,
     model.eval()
     n = 0
     for batch in calib_batches:
-        if isinstance(batch, dict):
-            batch = {k: (v.to(device) if torch.is_tensor(v) else v)
-                     for k, v in batch.items()}
-            model(**batch)
-            n += len(next(iter(batch.values())))
-        else:
-            x = batch[0] if isinstance(batch, (tuple, list)) else batch
-            x = x.to(device) if device is not None else x
-            model(x)
-            n += len(x)
+        for piece in _calib_chunks(batch, calib_chunk):
+            if isinstance(piece, dict):
+                piece = {k: (v.to(device) if torch.is_tensor(v) else v)
+                         for k, v in piece.items()}
+                model(**piece)
+                n += len(next(iter(piece.values())))
+            else:
+                x = piece[0] if isinstance(piece, (tuple, list)) else piece
+                x = x.to(device) if device is not None else x
+                model(x)
+                n += len(x)
     for h in handles:
         h.remove()
     if was_training:
@@ -483,7 +528,8 @@ def _targets(model: nn.Module, scope: str) -> dict:
 
 def prune_unstructured(model: nn.Module, calib_batches, *, ratio: float = 0.50,
                        method: str = "wanda", scope: str = "attention",
-                       group_size=None, device=None, log=print) -> dict:
+                       group_size=None, calib_chunk=None, device=None,
+                       log=print) -> dict:
     """Zero ``ratio`` of the weights in ``scope``, one-shot, and report it.
 
     ``method="wanda"`` by default, and the reason is measured rather than
@@ -517,9 +563,12 @@ def prune_unstructured(model: nn.Module, calib_batches, *, ratio: float = 0.50,
         raise SparsityError("ratio must be in (0, 1), got %r" % (ratio,))
     layers = _targets(model, scope)
     rec = prune_model(model, layers, calib_batches, method, ratio,
-                      device=device, log=log, group_size=group_size)
+                      device=device, log=log, group_size=group_size,
+                      calib_chunk=calib_chunk)
     rec.update({
         "api": "sal.prune_unstructured",
+        "removed": False,
+        "calib_chunk": calib_chunk,
         "scope": scope,
         "structure": "unstructured",
         "speedup": "none by construction: the parameters are masked, not "
@@ -532,7 +581,8 @@ def prune_unstructured(model: nn.Module, calib_batches, *, ratio: float = 0.50,
 
 def prune_2of4(model: nn.Module, calib_batches, *,
                method: str = "sparsegpt", scope: str = "attention",
-               group_size=None, device=None, log=print) -> dict:
+               group_size=None, calib_chunk=None, device=None,
+               log=print) -> dict:
     """Zero two of every four consecutive weights in a row, and report it.
 
     ``method="sparsegpt"`` by default here and ``"wanda"`` in
@@ -554,9 +604,11 @@ def prune_2of4(model: nn.Module, calib_batches, *,
     layers = _targets(model, scope)
     rec = prune_model(model, layers, calib_batches, method, 0.5,
                       device=device, log=log, prunen=2, prunem=4,
-                      group_size=group_size)
+                      group_size=group_size, calib_chunk=calib_chunk)
     rec.update({
         "api": "sal.prune_2of4",
+        "removed": False,
+        "calib_chunk": calib_chunk,
         "scope": scope,
         "structure": "2:4 semi-structured",
         "sparsity_fixed_by_format": 0.5,

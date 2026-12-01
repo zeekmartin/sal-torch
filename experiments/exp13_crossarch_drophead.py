@@ -273,7 +273,7 @@ def uniform_heads(num_layers, num_heads, ratio, seed):
     """``round(ratio * num_heads)`` heads from every layer — a uniform cut."""
     k = int(round(ratio * num_heads))
     rng = random.Random(seed)
-    return [(l, h) for l in range(num_layers)
+    return [(li, h) for li in range(num_layers)
             for h in sorted(rng.sample(range(num_heads), k))]
 
 
