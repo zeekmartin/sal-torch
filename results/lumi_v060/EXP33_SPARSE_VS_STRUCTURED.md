@@ -327,8 +327,8 @@ are sparse, which is the claim the gradient hook exists to make true.
 | SparseGPT | whole | 0.1667 | 16.35% | 78.359% | −0.08pp | 76.963% | −0.26pp |
 
 Seed spreads are **0.02 to 0.25pp** on every cell. The calibration sample,
-which 128 training images build the Hessian or the activation norms: is not a
-meaningful noise source on this model, unlike the training seed in the SAL
+which 128 training images build the Hessian or the activation norms, is
+not a meaningful noise source on this model, unlike the training seed in the SAL
 campaigns, where one row spanned 30pp.
 
 **The P33-equivalent cells are free one-shot**, within 0.4pp of the pretrained

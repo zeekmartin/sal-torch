@@ -1,6 +1,6 @@
-# sal-torch License Management — Internal Operations Guide
+# sal-torch License Management: Internal Operations Guide
 
-**Cognitive Engineering — INTERNAL / CONFIDENTIAL**
+**Cognitive Engineering, INTERNAL / CONFIDENTIAL**
 **Last updated: June 2026**
 
 ---
@@ -44,8 +44,8 @@ python tools/generate_license.py --generate-keypair
 ```
 
 This creates:
-- `keys/sal_private.pem` — PRIVATE. Never commit. Never share. Back up securely.
-- `keys/sal_public.pem` — PUBLIC. Copy to `sal/_keys/sal_public.pem` in the package.
+- `keys/sal_private.pem`: PRIVATE. Never commit. Never share. Back up securely.
+- `keys/sal_public.pem`: PUBLIC. Copy to `sal/_keys/sal_public.pem` in the package.
 
 ### 3.2 Secure the Private Key
 
@@ -65,7 +65,7 @@ After generating the keypair:
 cp keys/sal_public.pem sal/_keys/sal_public.pem
 ```
 
-Update `sal/license.py` — replace the placeholder `_PUBLIC_KEY_HEX` with the actual hex-encoded public key:
+Update `sal/license.py`, replace the placeholder `_PUBLIC_KEY_HEX` with the actual hex-encoded public key:
 
 ```python
 _PUBLIC_KEY_HEX = "<actual 64-character hex string from sal_public.pem>"
@@ -107,7 +107,7 @@ A `.lic` file contains two parts separated by `\n---\n`:
 | organization   | Yes      | Legal entity name                                   |
 | contact_email  | Yes      | Primary contact for renewals                        |
 | issued         | Yes      | ISO date (YYYY-MM-DD)                               |
-| expires        | Yes      | ISO date — license invalid after this date          |
+| expires        | Yes      | ISO date: license invalid after this date          |
 | license_id     | Yes      | Unique ID: SAL-{TIER}-{YEAR}-{SEQ}                  |
 | features       | Yes      | List of enabled features (all for now)              |
 | max_models     | No       | null = unlimited. Future: limit for lower tiers     |
@@ -133,9 +133,9 @@ SAL-TRIAL-2026-0001  → Trial license (30 days, if needed later)
 - Restriction: No commercial production deployment (enforced by BSL terms, not technically)
 - Duration: Unlimited
 - Support: Community only (GitHub Issues)
-- License file: None — `sal.license_info()` returns `{"tier": "community"}`
+- License file: None, `sal.license_info()` returns `{"tier": "community"}`
 
-### 5.2 Professional — $10,000-$15,000/year
+### 5.2 Professional: $10,000-$15,000/year
 
 - Price: $12,000/year (standard), negotiable $10K-$15K based on size
 - Usage: Commercial production deployment
@@ -147,7 +147,7 @@ SAL-TRIAL-2026-0001  → Trial license (30 days, if needed later)
 
 Target customer: startups and mid-size companies fine-tuning models for production (fintech, pharma, insurance).
 
-### 5.3 Enterprise — $30,000-$50,000/year
+### 5.3 Enterprise: $30,000-$50,000/year
 
 - Price: $35,000/year (standard), negotiable $30K-$50K
 - Usage: Commercial production deployment + regulatory compliance
@@ -163,7 +163,7 @@ Target customer: regulated industries (banks, pharma, defense, aerospace), AI la
 
 - Price: $5,000-$10,000 per model (one-time)
 - Deliverable: Structural analysis report (FI + PlasticityMap + recommendations)
-- Not a license — it's a consulting engagement
+- Not a license: it's a consulting engagement
 - Available to Professional and Enterprise customers
 - Often serves as the entry point: audit first, license follows
 
@@ -229,13 +229,13 @@ print(sal.license_info())
 
 ### 7.1 Delivery Process
 
-1. **Contract signed** — customer signs license agreement (separate document)
-2. **Payment received** — wire transfer or invoice payment confirmed
-3. **Generate license** — using `tools/generate_license.py`
-4. **Verify license** — always verify before sending
-5. **Send to customer** — encrypted email to the contact_email
-6. **Confirm installation** — customer confirms `sal.license_info()` works
-7. **Log in registry** — record in the license registry (see §9)
+1. **Contract signed**: customer signs license agreement (separate document)
+2. **Payment received**: wire transfer or invoice payment confirmed
+3. **Generate license**: using `tools/generate_license.py`
+4. **Verify license**: always verify before sending
+5. **Send to customer**: encrypted email to the contact_email
+6. **Confirm installation**: customer confirms `sal.license_info()` works
+7. **Log in registry**: record in the license registry (see §9)
 
 ### 7.2 Delivery Email Template
 
@@ -280,7 +280,7 @@ Cognitive Engineering
 - Send the `.lic` file as an encrypted email attachment (PGP or S/MIME) if possible
 - Alternative: share via a secure file transfer (not plain email attachment)
 - Never post license files in GitHub Issues, Slack, or any public channel
-- Each customer gets a unique license — never reuse license files
+- Each customer gets a unique license, never reuse license files
 
 ---
 
@@ -292,7 +292,7 @@ Cognitive Engineering
 - **30 days before expiry**: second reminder with renewal invoice
 - **7 days before expiry**: final reminder
 - **Expiry day**: license expires, package logs a warning at import
-- **Grace period**: none — expired means expired. Generate a new license upon payment.
+- **Grace period**: none, expired means expired. Generate a new license upon payment.
 
 ### 8.2 Renewal Command
 
@@ -351,14 +351,14 @@ Store in:
 
 ### 10.1 Limitation
 
-Offline Ed25519 licenses CANNOT be revoked remotely. Once delivered, the customer can use the license until it expires. This is by design — no phone-home means no revocation.
+Offline Ed25519 licenses CANNOT be revoked remotely. Once delivered, the customer can use the license until it expires. This is by design, no phone-home means no revocation.
 
 ### 10.2 Mitigation
 
 - Short durations (12 months max) limit exposure
 - If a customer violates terms, do not renew
 - In extreme cases (fraud, redistribution), pursue legal remedies under BSL
-- Future option: if enough customers justify it, add optional online validation as an opt-in (never mandatory — segment B won't accept it)
+- Future option: if enough customers justify it, add optional online validation as an opt-in (never mandatory, segment B won't accept it)
 
 ### 10.3 Key Rotation
 
@@ -367,7 +367,7 @@ If the private key is compromised:
 2. Release a new version of sal-torch with the new public key
 3. Re-issue all active customer licenses with the new private key
 4. Notify all active customers to update both the package and their license file
-5. The old public key no longer validates — old forged licenses won't work on new versions
+5. The old public key no longer validates: old forged licenses won't work on new versions
 
 ---
 
@@ -444,4 +444,4 @@ When talking to customers about licensing:
 
 - **BSL conversion**: "On June 25, 2030, the entire codebase converts to Apache 2.0 automatically. Any version released before that date becomes fully open source on the conversion date."
 
-The BSL is not a trick — it's a standard license used by MariaDB, CockroachDB, Sentry, and others. It protects the business while keeping the code transparent and auditable, which is exactly what regulated industries need.
+The BSL is not a trick: it's a standard license used by MariaDB, CockroachDB, Sentry, and others. It protects the business while keeping the code transparent and auditable, which is exactly what regulated industries need.

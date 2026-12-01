@@ -41,7 +41,7 @@ Requires Python ≥ 3.10 and PyTorch ≥ 2.1.
 
 ## Your first SAL training run
 
-Add two objects to a normal HuggingFace training loop — `SALConfig.auto`
+Add two objects to a normal HuggingFace training loop, `SALConfig.auto`
 inspects the model, `SALCallback` does the head masking:
 
 ```python
@@ -76,7 +76,7 @@ A full runnable version is in [`examples/quickstart.py`](../examples/quickstart.
 
 ## Your first FI scan
 
-FI needs no training — point it at any model and a few batches of text:
+FI needs no training, point it at any model and a few batches of text:
 
 ```python
 from transformers import AutoModelForSequenceClassification
@@ -104,8 +104,8 @@ A full runnable version is in [`examples/standalone_fi.py`](../examples/standalo
 
 ## Next steps
 
-- [How SAL works](how_sal_works.md) — the mechanism, in plain language.
-- [Architecture support](architecture_support.md) — supported models and how to add one.
-- [Licensing](licensing.md) — Community vs. Professional vs. Enterprise.
+- [How SAL works](how_sal_works.md): the mechanism, in plain language.
+- [Architecture support](architecture_support.md): supported models and how to add one.
+- [Licensing](licensing.md): Community vs. Professional vs. Enterprise.
 - More examples: [`examples/full_control.py`](../examples/full_control.py),
   [`examples/compare_with_without_sal.py`](../examples/compare_with_without_sal.py).

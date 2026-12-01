@@ -1,7 +1,7 @@
 # Licensing
 
 `sal-torch` is released under the Business Source License 1.1 (BSL 1.1). All
-features are present in every install — there is no feature gating, no
+features are present in every install: there is no feature gating, no
 phone-home, and no telemetry. The tier you need depends on **how you use it**.
 
 ## Tiers
@@ -45,7 +45,7 @@ sal.license_info()
 #  'note': 'Community — full features, non-commercial use only.'}
 ```
 
-Never commit license files to version control — `*.lic` is in the project
+Never commit license files to version control: `*.lic` is in the project
 `.gitignore` for this reason.
 
 ## Getting a license

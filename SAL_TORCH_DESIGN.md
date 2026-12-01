@@ -1,4 +1,4 @@
-# sal-torch — Technical Design Document
+# sal-torch: Technical Design Document
 
 ## Version: 0.1.0 (initial)
 ## Date: June 25, 2026
@@ -11,10 +11,10 @@
 
 A PyTorch-native package that makes any transformer model structurally resilient to compression through training-time head deactivation. Two independent components:
 
-- **SAL (Structurally Adaptive Learning)**: training-time random head masking that forces functional redistribution. Not a loss function — structured perturbation + adaptation.
+- **SAL (Structurally Adaptive Learning)**: training-time random head masking that forces functional redistribution. Not a loss function: structured perturbation + adaptation.
 - **FI (Fragility Index)**: post-hoc diagnostic that measures structural fragility of a model's attention graph. Classifies layers as IMMUNE / BUFFER / CRITICAL.
 
-SAL perturbs. FI measures. They are independent — a user can use SAL without FI, or FI without SAL.
+SAL perturbs. FI measures. They are independent: a user can use SAL without FI, or FI without SAL.
 
 ---
 
@@ -246,7 +246,7 @@ sal-torch/
 
 Forward **pre-hooks** on the attention output projection (`o_proj` / `out_proj` /
 `c_proj` / `dense`). A binary mask of shape `[num_heads]` per layer zeros the
-per-head slices of the projection's **input** — the concatenated per-head
+per-head slices of the projection's **input**: the concatenated per-head
 attention outputs. This is the only point in the block where feature dimensions
 map cleanly onto heads; masking the projection *output* would zero arbitrary
 mixed features, not heads.
@@ -256,7 +256,7 @@ chosen heads are deactivated over time and **stay** deactivated; the count grows
 toward `prune_fraction` per the chosen `schedule`. After the window the pruned
 set is **held through the end of training** (not restored), so the model adapts
 to operate without the removed heads and the adaptation is baked into the
-weights. This progressive structural damage — not the selection criterion — is
+weights. This progressive structural damage (not the selection criterion) is
 the validated causal mechanism, which is why random selection is the default.
 
 ### D2: Random Selection Only (for now)
@@ -316,7 +316,7 @@ SALCallback implements `TrainerCallback`:
 - `on_step_end`: check if re-randomization is due, apply if yes
 - `on_train_end`: remove hooks, log final stats
 
-Also provide SALTrainer (standalone) for users NOT using HF Trainer — uses a standard PyTorch training loop with the same masker.
+Also provide SALTrainer (standalone) for users NOT using HF Trainer: uses a standard PyTorch training loop with the same masker.
 
 ### D5: FI Computation
 
@@ -333,9 +333,9 @@ Activation graph extraction:
    it connects share no common neighbour (no triangle reinforces it)
 
 **FI = fraction of edges with zero triangle support**, in `[0, 1]`:
-- **FI = 0** — every edge is reinforced by at least one triangle. Fully
+- **FI = 0**: every edge is reinforced by at least one triangle. Fully
   triangulated, redundant pathways everywhere → robust.
-- **FI = 1** — no edge has triangle support → fragile.
+- **FI = 1**, no edge has triangle support → fragile.
 
 Layer classification thresholds (relative FI change when a layer's heads are removed):
 - IMMUNE: removing this layer changes FI by < 1%
@@ -344,15 +344,15 @@ Layer classification thresholds (relative FI change when a layer's heads are rem
 
 These thresholds are configurable but defaults are validated across architectures.
 
-### D6: PlasticityScanner — Three-Axis Structural Analysis
+### D6: PlasticityScanner, Three-Axis Structural Analysis
 
 PlasticityScanner measures a model's capacity to absorb structural damage, NOT its current fragility (that's FI). Three complementary axes:
 
-**Axis 1 — Routing flexibility:** For each layer, how many alternative paths exist for information to flow if heads are removed? Measured by attention routing entropy. High entropy = many paths = elastic. Low entropy = bottleneck = saturated.
+**Axis 1, Routing flexibility:** For each layer, how many alternative paths exist for information to flow if heads are removed? Measured by attention routing entropy. High entropy = many paths = elastic. Low entropy = bottleneck = saturated.
 
-**Axis 2 — CKA similarity:** Centered Kernel Alignment between adjacent layers. If two layers produce very similar representations, one is redundant and can absorb work from a pruned neighbor. High CKA between layers = safe compression zone.
+**Axis 2, CKA similarity:** Centered Kernel Alignment between adjacent layers. If two layers produce very similar representations, one is redundant and can absorb work from a pruned neighbor. High CKA between layers = safe compression zone.
 
-**Axis 3 — Mutual Information:** MI between head activations within a layer. If heads have high MI, they share function and can compensate for each other. Low MI = each head is unique = pruning any one loses irreplaceable function.
+**Axis 3, Mutual Information:** MI between head activations within a layer. If heads have high MI, they share function and can compensate for each other. Low MI = each head is unique = pruning any one loses irreplaceable function.
 
 The absorption map combines all three axes:
 - **Elastic**: high routing entropy + high inter-layer CKA + high intra-layer MI → safe to compress
@@ -461,7 +461,7 @@ This report is designed to be attachable to a model card or regulatory filing.
 - SAL internal research code (private, not in any repository)
 - Topostability / TopoIntegrity full framework
 - GraphCoherence visualization
-- Internal research framework and its mathematical proofs — not exposed
+- Internal research framework and its mathematical proofs, not exposed
 - Octopus architecture
 - Any proprietary Cognitive Engineering IP beyond SAL mechanism + FI computation
 
@@ -474,39 +474,39 @@ The package exposes the RESULTS of the research (masking mechanism, FI metric, l
 - **Build**: pyproject.toml, setuptools or hatchling
 - **Distribution**: PyPI (public, BSL license declared)
 - **Versioning**: SemVer (0.1.0 → 0.x for pre-1.0, 1.0.0 when API is stable)
-- **CI**: GitHub Actions — lint, type-check, unit tests on CPU
+- **CI**: GitHub Actions, lint, type-check, unit tests on CPU
 - **Docs**: MkDocs or Sphinx, hosted on docs.cognitive-engineering.dev/sal
 
 ---
 
 ## 10. Development Phases
 
-### Phase 0 — Scaffold (1-2 days) — ✅ COMPLETE
+### Phase 0: Scaffold (1-2 days): ✅ COMPLETE
 Repo setup, pyproject.toml, CI, license text, tiny model fixture, empty module files with docstrings.
 
-### Phase 1 — Core SAL (3-5 days) — ✅ COMPLETE
+### Phase 1: Core SAL (3-5 days): ✅ COMPLETE
 HeadMasker, SALConfig, SALCallback, SALTrainer reconciled to the validated
 mechanism (pre-hook on projection input, accumulative pruning, held set; FI =
 triangle-support fragility). 26 unit tests pass on CPU.
 
-### Phase 2 — Architecture Support (2-3 days) — ◀ IN PROGRESS
+### Phase 2: Architecture Support (2-3 days): ◀ IN PROGRESS
 arch_support.py with auto-detection for top 10 architectures. Integration tests
 on real models (DistilBERT, GPT-2, ViT, BERT) and an end-to-end SAL training
 plumbing test, runnable locally or on GPU via Modal.
 
-### Phase 3 — FI & Scanner (3-5 days)
+### Phase 3: FI & Scanner (3-5 days)
 Activation graph extraction, FI computation, layer classification, FIScanner, FIMonitor callback.
 
-### Phase 4 — Plasticity Scanner (3-4 days)
+### Phase 4: Plasticity Scanner (3-4 days)
 Three-axis analysis (routing, CKA, MI), absorption map, hub detection, compression recommendations.
 
-### Phase 5 — License & Reports (2-3 days)
+### Phase 5: License & Reports (2-3 days)
 Ed25519 verification, license.py, compliance report generation (JSON + PDF), plasticity heatmaps.
 
-### Phase 6 — Documentation & Examples (2-3 days)
+### Phase 6: Documentation & Examples (2-3 days)
 Getting started, API reference, examples, architecture support matrix.
 
-### Phase 7 — Validation (3-5 days)
+### Phase 7: Validation (3-5 days)
 Reproduce published results on GPU. Cross-architecture validation. Performance benchmarks.
 
 **Total estimated: 4-5 weeks with Claude Code**
@@ -515,7 +515,7 @@ Reproduce published results on GPU. Cross-architecture validation. Performance b
 
 ## 11. Product Roadmap
 
-### v0.1.0 — Foundation (July 2026)
+### v0.1.0: Foundation (July 2026)
 **"Make any model compression-resilient in 3 lines of code"**
 
 - SAL core: HeadMasker, SALConfig, SALCallback, SALTrainer
@@ -526,7 +526,7 @@ Reproduce published results on GPU. Cross-architecture validation. Performance b
 - Compliance report export (JSON + PDF)
 - Examples: BERT, LLaMA+QLoRA, ViT
 
-### v0.2.0 — Intelligence (Q4 2026)
+### v0.2.0: Intelligence (Q4 2026)
 **"Know your model before you touch it"**
 
 - PlasticityScanner: 3-axis structural mapping (routing / CKA / MI)
@@ -536,7 +536,7 @@ Reproduce published results on GPU. Cross-architecture validation. Performance b
 - DeepSpeed integration
 - Visual reports with heatmaps (PDF)
 
-### v0.3.0 — Resilience (Q1 2027)
+### v0.3.0: Resilience (Q1 2027)
 **"Models that survive anything"**
 
 - StructuralGuard: continual learning protection (freeze critical, retrain elastic)
@@ -545,7 +545,7 @@ Reproduce published results on GPU. Cross-architecture validation. Performance b
 - Robustness certification report (defense / aerospace / medical)
 - Dynamic inference routing: activate subnetworks by query complexity
 
-### v0.4.0 — Transfer (Q2-Q3 2027)
+### v0.4.0: Transfer (Q2-Q3 2027)
 **"Teach structure, not just outputs"**
 
 - Topology-guided distillation: transfer structural organization teacher → student
@@ -553,7 +553,7 @@ Reproduce published results on GPU. Cross-architecture validation. Performance b
 - Multi-modal support (vision + language)
 - Architecture discovery (experimental): FI as fitness function for topology evolution
 
-### v1.0.0 — Platform (Q4 2027)
+### v1.0.0: Platform (Q4 2027)
 **"The structural intelligence layer for any AI pipeline"**
 
 - Stable API guarantee

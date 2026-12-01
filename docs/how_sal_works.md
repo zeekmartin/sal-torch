@@ -12,7 +12,7 @@
 ## The idea in one sentence
 
 If you train a model while randomly silencing some of its attention heads, the
-model learns to spread important work across many heads — so later you can
+model learns to spread important work across many heads, so later you can
 remove heads for a smaller, faster model without losing much accuracy.
 
 ## The mechanism, step by step
@@ -38,7 +38,7 @@ SAL changes how the model trains:
    single points of failure in its attention. When you remove heads to deploy a
    smaller model, the remaining heads already know how to carry the load.
 
-Crucially, **which** heads get silenced doesn't need to be clever — random
+Crucially, **which** heads get silenced doesn't need to be clever: random
 selection works as well as anything, and it adds essentially zero overhead. The
 benefit comes from training under the stress of progressive silencing, not from
 picking "the right" heads.
@@ -49,8 +49,8 @@ The **Fragility Index (FI)** is a separate diagnostic. It looks at how a model's
 attention heads relate to one another and produces a single **fragility score**
 between 0 and 1:
 
-- **FI near 0** — heads back each other up; lots of redundancy; robust.
-- **FI near 1** — heads stand alone; little redundancy; fragile.
+- **FI near 0**: heads back each other up; lots of redundancy; robust.
+- **FI near 1**: heads stand alone; little redundancy; fragile.
 
 FI also classifies each layer as **IMMUNE**, **BUFFER**, or **CRITICAL** so you
 can see where a model is safe to compress and where to be careful. FI is a

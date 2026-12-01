@@ -37,11 +37,11 @@ If an architecture isn't in the registry, `SALConfig.auto` raises a clear
 
 ## Adding an unsupported architecture manually
 
-You don't need registry support — just describe the model with an explicit
+You don't need registry support: just describe the model with an explicit
 `SALConfig`. You need three things:
 
-- `num_layers`, `num_heads_per_layer` — usually on `model.config`.
-- `attention_pattern` — a dotted path to each layer's attention module, with
+- `num_layers`, `num_heads_per_layer`: usually on `model.config`.
+- `attention_pattern`: a dotted path to each layer's attention module, with
   `{}` where the layer index goes, written **relative to `model.base_model`**
   (the part under the task head). SAL pulls the output projection
   (`o_proj` / `out_proj` / `c_proj` / `out_lin` / `.output.dense`) out of it.

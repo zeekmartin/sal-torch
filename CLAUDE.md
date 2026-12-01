@@ -1,4 +1,4 @@
-# CLAUDE.md — sal-torch
+# CLAUDE.md: sal-torch
 
 Context for future sessions working on this package.
 
@@ -50,7 +50,7 @@ Three independent, composable components:
   resampled mask exists only in `scripts/run_sal_qat_prototype.py`
   (`--mask-mode drophead`). `mask_mode="drophead"` on `HeadMasker` is v0.7.0
   item 2.
-- **FI (Fragility Index)** — a post-hoc structural fragility diagnostic.
+- **FI (Fragility Index)**: a post-hoc structural fragility diagnostic.
   *Measures.* Diagnosis and certification only, **not** a router and not a head
   selector (exp17, PHASE2E).
 
@@ -216,19 +216,19 @@ see wave 1 below.
 ## The validated mechanism (source of truth: reference research code)
 
 These details were reconciled against the canonical reference implementation
-(`sal_v5_extra.py`, the `random` branch — the validated default).
+(`sal_v5_extra.py`, the `random` branch: the validated default).
 
 ### Head masking (`sal/masker.py`)
 
 - **Forward PRE-hook on the attention output projection** (`o_proj` /
   `out_proj` / `c_proj` / `dense`). The hook zeros per-head slices of the
-  projection's **INPUT** — the concatenated per-head attention outputs, the
+  projection's **INPUT**: the concatenated per-head attention outputs, the
   only place where feature dims map cleanly onto heads. **Never** zero the
   projection *output* (post-projection features are fully mixed; zeroing them
-  does not zero heads — this was a bug in the original scaffold).
+  does not zero heads: this was a bug in the original scaffold).
 - **Pruned heads accumulate.** During the prune window, randomly chosen heads
   are deactivated progressively and **stay** deactivated. This progressive
-  structural damage is the causal mechanism — the model self-reorganizes to
+  structural damage is the causal mechanism: the model self-reorganizes to
   operate without the removed heads.
 - After the window, the pruned set is **held** through end of training (not
   restored), so adaptation is baked into the weights.
@@ -241,7 +241,7 @@ These details were reconciled against the canonical reference implementation
 
 - **FI = fraction of edges with zero triangle support** = `#{edges (i,j) with
   (A·A)[i,j] == 0} / #edges`. Range [0,1]. Low = triangulated/robust, high =
-  fragile. This is the validated FI — **NOT** `1 − λ₂/λ_max` (the original
+  fragile. This is the validated FI, **NOT** `1 − λ₂/λ_max` (the original
   scaffold used the Laplacian Fiedler value; that is a separate, underperforming
   research method and is forbidden by cardinal rule 3).
 - Graph build: capture the **input** to each output projection via a pre-hook;
@@ -290,18 +290,18 @@ the three shipped, `ExpertMasker`.
   the validated mechanism; 26 unit tests pass on CPU.
 - **Phase 2 (Architecture Support): DONE.** Module/projection finding centralized
   in `arch_support.py` (relative to `model.base_model`, so masker + FI hook the
-  same modules). Validated on real models — DistilBERT, GPT-2, ViT, BERT — both
+  same modules). Validated on real models (DistilBERT, GPT-2, ViT, BERT), both
   on CPU and on a Modal T4 GPU. SAL training pipeline (SALConfig.auto -> SALCallback
   -> HF Trainer -> FIScanner) verified end-to-end.
 - **Phase 4 (Plasticity + compare + reports): DONE (v0.2.0).** PlasticityScanner
   (3-axis routing/CKA/MI absorption map), sal.compare(), visual PDF reports.
 - **v0.3.0 (Continual learning): DONE.** `StructuralGuard` protects critical
   attention heads (HUB + SATURATED layers + low-redundancy ELASTIC heads) during
-  fine-tuning by zeroing their gradients with backward hooks — head-level
+  fine-tuning by zeroing their gradients with backward hooks: head-level
   granularity, composes with SAL, serializable. `DriftMonitor` measures
   structural forgetting (forgetting_score, FI delta, per-layer CKA retention,
   protected_integrity, classification changes). Protection ranking is driven by
-  PlasticityScanner (routing/CKA/MI) + per-head redundancy — **no spectral
+  PlasticityScanner (routing/CKA/MI) + per-head redundancy, **no spectral
   internals**. 83 unit tests pass on CPU; validated guarded-vs-unguarded on Modal
   T4 (DistilBERT SST-2 → MNLI). `arch_support.get_qkv_projections()` added for
   head-level Q/K/V/O weight slicing.
@@ -739,12 +739,12 @@ modal run scripts/modal_integration_test.py        # same logic on a Modal T4 GP
 ```
 The Modal image needs `pytest` + `accelerate>=1.1.0` (Trainer dep). On
 Windows, run Modal with `PYTHONUTF8=1` so the CLI can print its build glyphs.
-Transformers 5.x silently ignores `head_mask` — confirming why SAL hooks the
+Transformers 5.x silently ignores `head_mask`: confirming why SAL hooks the
 projection directly.
 
 ## Reference docs
 
-- `SAL_TORCH_DESIGN.md` — architecture, target API, package structure, roadmap.
+- `SAL_TORCH_DESIGN.md`: architecture, target API, package structure, roadmap.
 - **The v3 ablation notes**: ablation results and validated claims (random
   beats structured selection; the gains come from progressive training-time
   sparsification). **Removed from this repository on 2026-11-14** and kept

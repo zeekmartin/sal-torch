@@ -156,10 +156,10 @@ Three lines. Any transformer. Compression-resilient.
 
 > **Fully fine-tune.** SAL works by letting the model reorganize around silenced
 > heads, so it needs the weights that do the reorganizing to be trainable. Under
-> LoRA/QLoRA we measured it as actively harmful — see
+> LoRA/QLoRA we measured it as actively harmful: see
 > [When to use SAL](#when-to-use-sal).
 
-## CompressionPipeline — the validated path, in one object
+## CompressionPipeline: the validated path, in one object
 
 `CompressionPipeline` wires config → masker → training loop → head selection →
 slicing → a quantization backend → an eval harness, and measures every stage, so
@@ -220,7 +220,7 @@ pipe.report().save("compression_report.pdf")
 exported model runs with **no hooks and without sal-torch installed**.
 
 **Which heads you remove matters more than SAL does.** `compress()` takes a
-`strategy`, and the choice is worth making deliberately — measured on GPT-2
+`strategy`, and the choice is worth making deliberately, measured on GPT-2
 Medium, removing the same 120 heads three different ways:
 
 ```
@@ -231,9 +231,9 @@ SAL          0.8965       0.8398       0.8906       0.7617
 
 `random` is the best of the three **for both arms** and is the default. The
 obvious heuristic, `magnitude`, is 2.7 points worse for a standard model and 5.7
-for a SAL-trained one — a small weight norm turns out to be a poor proxy for a
-head the model can spare. `fi_guided` — spend the budget where the fragility scan
-says it is cheap — is much worse than either, because concentrating removal does
+for a SAL-trained one: a small weight norm turns out to be a poor proxy for a
+head the model can spare. `fi_guided` (spend the budget where the fragility scan
+says it is cheap) is much worse than either, because concentrating removal does
 more damage than spreading it.
 
 > **FI does not select heads, and no result in this project suggests it should.**
@@ -253,7 +253,7 @@ more damage than spreading it.
 > `FIScanner` to decide *whether* to compress and how much; use random selection
 > to decide *which* heads. Full trail in `results/lumi_v060/PHASE2E.md`.
 
-That grid was one seed, and under `random` its two arms landed 0.0039 apart —
+That grid was one seed, and under `random` its two arms landed 0.0039 apart:
 a tie. The five-seed run in [What we measured](#what-we-measured) settles it
 properly: with `random` selection, SAL leads head pruning by 2.45pp on 5 of 5
 seeds, one model, one binary task (GPT-2 Medium / SST-2, 355M), five seeds,
@@ -317,7 +317,7 @@ The classifier's 20x is the same story read from the other side: it shipped as
 10x for one cycle, on the strength of a write-up sentence rather than the
 recipe, and the release gate is what caught it.
 
-**It refuses LoRA/QLoRA models.** Not a warning — an error, with the reason and
+**It refuses LoRA/QLoRA models.** Not a warning: an error, with the reason and
 what to do instead. SAL works by letting the model reorganize around silenced
 heads, and adapters freeze the weights that would do the reorganizing; measured,
 SAL under LoRA lost four of six compression variants *and* gave up 3.1 points of
@@ -336,7 +336,7 @@ small = quantize(small, method="int4")   # bitsandbytes NF4, or torch.ao INT8
 ```
 
 `slice_heads` requires the same number of heads removed from every layer, and
-refuses grouped-query attention — architectures store one head count, and
+refuses grouped-query attention: architectures store one head count, and
 removing query heads without whole KV groups corrupts the mapping. It raises in
 both cases rather than returning something quietly wrong.
 
@@ -608,7 +608,7 @@ fragile, and it is not where your compression comes from.
 
 ## Know your model before you touch it
 
-### FIScanner — how fragile is this model?
+### FIScanner: how fragile is this model?
 
 The **Fragility Index** is a structural diagnostic, scored in `[0, 1]`, that
 measures how much redundant pathway a model's attention graph has. Heads are
@@ -619,7 +619,7 @@ FI is the fraction of such edges.
 - **Low FI** → heavily triangulated graph, lots of redundancy.
 - **High FI** → many unsupported edges.
 
-FI is purely diagnostic — it measures, it never perturbs. You can use it with or
+FI is purely diagnostic: it measures, it never perturbs. You can use it with or
 without SAL training.
 
 > **Do not use FI to predict how much compression will cost, and do not use it to
@@ -660,12 +660,12 @@ adjacency = extract_activation_graph(model, probe_dataset)
 fi = compute_fi(adjacency)
 ```
 
-### PlasticityScanner — where can a model absorb compression?
+### PlasticityScanner, where can a model absorb compression?
 
 FI tells you how fragile a model *is*. `PlasticityScanner` tells you how much
 room it has to *reorganize*, so you know where it is safe to compress. It scores
-three complementary axes per layer — routing flexibility (attention entropy),
-inter-layer redundancy (linear CKA), and intra-layer redundancy (an MI proxy) —
+three complementary axes per layer: routing flexibility (attention entropy),
+inter-layer redundancy (linear CKA), and intra-layer redundancy (an MI proxy),
 and folds them into an **absorption map** that labels each layer `ELASTIC`
 (safe), `SATURATED` (bottleneck), or `HUB` (compensates when others are pruned).
 
@@ -705,28 +705,28 @@ training, one 256-sample probe each
 | `bert-base-uncased` | 0.3161 | 0.9712 | 0.0363 |
 | `google/vit-base-patch16-224` | **0.7110** | 0.9170 | 0.0291 |
 
-- **DistilBERT is the fragile one — FI 0.3086**, roughly 3× the nearest model
+- **DistilBERT is the fragile one: FI 0.3086**, roughly 3× the nearest model
   (3.1× GPT-2, 3.4× BERT, 4.7× ViT) and the only distilled checkpoint here.
   Distillation is exactly the process that would strip redundant pathway. It is
   also the only 6-layer model, so depth is a live confound.
-- **BERT has more room to compress than GPT-2** — 3 elastic layers against
+- **BERT has more room to compress than GPT-2**: 3 elastic layers against
   **0**, and 2 hub layers against GPT-2's 10. Nearly every GPT-2 layer is doing
   compensating work, so there is very little the absorption map is willing to
   call safe.
-- **GPT-2 and BERT are identical on paper** — 12 × 12, 144 heads — and land at
+- **GPT-2 and BERT are identical on paper** (12 × 12, 144 heads), and land at
   opposite ends of that map. Causal and bidirectional attention build different
   structures at the same size.
 - **ViT routes far more freely** than any text model (0.711 against 0.18–0.32),
   with the lowest FI and the lowest intra-layer redundancy. GPT-2 is its
   opposite on every axis. ViT's 6 hub layers sit between BERT's 2 and GPT-2's
-  10 — a distinct profile, but hub-heaviness is not a vision-specific trait.
+  10: a distinct profile, but hub-heaviness is not a vision-specific trait.
 
 The practical point: **these four models want four different compression
 strategies**, and the scan that tells you which takes 1.6–6.8s per model on a
 T4 with no training and no labels. Prune BERT's elastic layers; think much
 harder before touching GPT-2.
 
-Two honest caveats. **No model here has a single IMMUNE layer** — the <1%
+Two honest caveats. **No model here has a single IMMUNE layer**: the <1%
 relative-FI threshold looks unreachable on real pretrained checkpoints, so treat
 IMMUNE as theoretical at the current calibration. And the ViT row is probed with
 images while the other three get sentences: the three text models are a
@@ -739,20 +739,20 @@ survival questions and FI for structural ones.
 
 Load with `attn_implementation="eager"`, or the model returns no attention
 weights, routing entropy comes back NaN, and hub detection quietly reports zero
-hubs — which reads exactly like a finding.
+hubs, which reads exactly like a finding.
 
 **Self-supervised encoders scan too.** I-JEPA ViT-H/14
 (`facebook/ijepa_vith14_1k`, 631M, 32 × 16) loads through `AutoModel` and needs
-no special handling — the architecture registry does not list `ijepa`, but the
+no special handling: the architecture registry does not list `ijepa`, but the
 scanners locate its attention projections anyway. Against ViT-base *and* a
 ViT-large depth control on the same probe, most of its profile is a depth trend
 rather than an objective effect: its FI (0.0040) is indistinguishable from
 ViT-large's (0.0041). Two axes are not. Its heads are about twice as correlated
 within a layer as either supervised ViT, and its routing entropy *falls* with
-depth where both supervised models *rise* — broad early, narrow late. See
+depth where both supervised models *rise*: broad early, narrow late. See
 `scripts/modal_jepa_scan.py` and `scripts/jepa_scan_results.json`.
 
-### sal.compare() — SAL vs. other pruning methods
+### sal.compare(): SAL vs. other pruning methods
 
 Benchmark SAL against post-hoc baselines at a matched compression level and see
 which keeps the most accuracy (or lowest loss) after heads are removed.
@@ -774,7 +774,7 @@ compare.register_method("my_pruner", lambda model, ds, eval_ds, ctx: my_score)
 ## Does it survive real compression?
 
 We polled practitioners on how they actually compress models. Of 33 responses,
-**39% quantize** (INT8/INT4) — more than pruning and distillation. SAL was built
+**39% quantize** (INT8/INT4): more than pruning and distillation. SAL was built
 against head pruning, so the honest question is whether the resilience it trains
 in generalizes to the compression people actually ship.
 
@@ -796,7 +796,7 @@ thing loses.
 The numbers, including the rows SAL did not win, are in
 [What we measured](#what-we-measured).
 
-### RobustnessTest — one model, every degradation
+### RobustnessTest: one model, every degradation
 
 ```python
 from sal import RobustnessTest
@@ -829,15 +829,15 @@ A method counts as **survived** when relative degradation stays within
 | Method | What it does |
 |---|---|
 | `int8` | Dynamic INT8 over every `nn.Linear` (`torch.ao.quantization`, CPU) |
-| `int4` | 4-bit weight-only — bitsandbytes NF4 when available, otherwise a simulated per-channel INT4 round-trip (the backend used is recorded on each result) |
+| `int4` | 4-bit weight-only: bitsandbytes NF4 when available, otherwise a simulated per-channel INT4 round-trip (the backend used is recorded on each result) |
 | `head_pruning_<pct>` | Silences `<pct>`% of attention heads using the shipped `HeadMasker` |
-| `neuron_dropout_<pct>` | Zeroes `<pct>`% of FFN neurons at inference — dead units / noisy hardware. Repeated over several fault patterns; mean ± std reported |
+| `neuron_dropout_<pct>` | Zeroes `<pct>`% of FFN neurons at inference: dead units / noisy hardware. Repeated over several fault patterns; mean ± std reported |
 
 `pip install sal-torch[quant]` adds bitsandbytes for real NF4. Without it, `int4`
-falls back to simulation rather than disappearing from your report — pass
+falls back to simulation rather than disappearing from your report: pass
 `allow_simulated_quant=False` if you would rather see the row skipped.
 
-### robustness_compare() — SAL-trained vs. standard
+### robustness_compare(): SAL-trained vs. standard
 
 ```python
 from sal import robustness_compare
@@ -867,7 +867,7 @@ them as the earlier, thinner vision result. Two modalities are measured; what
 is still missing is a reading of *why* the effect size differs so much between
 them, so "cross-modally validated" remains an overstatement.
 
-#### Five seeds, full eval split — GPT-2 Medium (primary evidence)
+#### Five seeds, full eval split: GPT-2 Medium (primary evidence)
 
 Every number this project published before v0.5.0 was a single seed, which is
 not enough: two GPT-2 baselines trained on identical data differ by about a
@@ -876,7 +876,7 @@ v0.4.0 protocol was re-run five times.
 
 GPT-2 Medium / SST-2, **full fine-tuning**, seeds 42/123/456/789/1337, scored on
 the **complete 872-example validation split**. Each seed trains the same
-checkpoint twice — plain, and with SAL at `prune_fraction=0.33` — then puts both
+checkpoint twice (plain, and with SAL at `prune_fraction=0.33`), then puts both
 through the same battery, with both arms losing the same heads.
 
 | variant | standard | SAL | delta | SAL ahead on | consistent? |
@@ -890,22 +890,22 @@ through the same battery, with both arms losing the same heads.
 | prune33+int4 | 0.8567 ± 0.0208 | 0.8725 ± 0.0132 | **+1.58pp** | 5/5 | yes |
 
 Mean ± sample std across seeds. "Consistent" means SAL led on **4 or more of the
-5 seeds** — a sign test on the direction, which is the question a single seed
+5 seeds**: a sign test on the direction, which is the question a single seed
 cannot answer, not a t-test on the magnitude.
 
 **What holds.** SAL wins 5 of 6 compressed variants, and it costs nothing on the
-clean model (+0.57pp — SAL is not buying resilience with accuracy). The effect
+clean model (+0.57pp: SAL is not buying resilience with accuracy). The effect
 is largest and most reliable exactly where SAL was designed to work: **head
 pruning**, +2.45pp at 33% on every seed and +2.06pp at 50%, GPT-2 Medium /
 SST-2, one binary task, five seeds, **no recovery pass**. Both combined
 recipes hold too.
 
 **What does not.** *`int4` on its own does not replicate.* Three seeds of five
-and +0.21pp — smaller than the run-to-run spread, i.e. a coin flip. The v0.4.0
+and +0.21pp: smaller than the run-to-run spread, i.e. a coin flip. The v0.4.0
 claim that SAL won *all seven* variants including INT4 was one seed; across
 five, quantization-only gains are small, and the INT4 row is the weakest in the
 table. Where SAL helps under INT4 is in combination with pruning
-(`prune33+int4`, +1.58pp on 5/5) — which is the pruning effect carrying the row.
+(`prune33+int4`, +1.58pp on 5/5), which is the pruning effect carrying the row.
 
 **About the Pareto claim.** v0.4.0 reported `SAL/int4` beating the *uncompressed*
 standard model. Across five seeds it averages 0.9023 at 361.9MB against the
@@ -914,7 +914,7 @@ honest statement is **equal accuracy at a quarter of the size**, not higher. It
 is still the deployment recommendation; it is not a free accuracy gain.
 
 **One observation, offered as such.** The SAL arm has the *smaller* standard
-deviation on 6 of the 7 variants — most sharply on `prune33` (0.0121 vs 0.0240).
+deviation on 6 of the 7 variants: most sharply on `prune33` (0.0121 vs 0.0240).
 Five seeds is too few to call this a property, but SAL-trained models were more
 predictable under compression here, not merely better on average.
 
@@ -926,7 +926,7 @@ raw per-seed numbers in `scripts/multiseed_results.json`.
 > The INT8 rows are therefore a different measurement, not a replication of the
 > earlier ones. INT4 is bitsandbytes NF4 in both.
 
-#### Vision transformers — secondary, preliminary
+#### Vision transformers: secondary, preliminary
 
 **Cross-modal validation is under investigation, not established.** What follows
 is three seeds on one architecture and one task. It is the beginning of an
@@ -957,13 +957,13 @@ The pruning gains are large and unanimous. Read them with four things attached:
 
 **What we do not yet know is why the gap is this large.** The consistent pattern
 across every run since v0.4.0 is that SAL recovers damage in proportion to how
-much damage there is — ViT-base collapses under head pruning (96.7% → 70.1% at
+much damage there is: ViT-base collapses under head pruning (96.7% → 70.1% at
 33%) where GPT-2 Medium degrades gently, so there is far more to recover. That
 reading fits, but it is a post-hoc fit to two data points. Note that it is *not*
 a model-size story: the +20pp came from the **smaller** model (ViT-base, 86M)
 and the +2.45pp from the larger one (GPT-2 Medium, 355M). Size, modality,
 architecture and task-difficulty are all confounded across these two studies,
-and nothing here separates them. Do not assume your model lands at either end —
+and nothing here separates them. Do not assume your model lands at either end:
 measure it with `RobustnessTest`.
 
 #### ViT-B/16 on ImageNet-100: fifteen seeds, and what ImageNet-1k later took back
@@ -1335,7 +1335,7 @@ The four runs below are what motivated the multi-seed study. They stay here
 because the two SAL *lost* are what established the LoRA finding. Each trains
 one model twice from identical weights, then evaluates both dense under the
 battery. Scripts in `scripts/`; results in
-`scripts/robustness_scale_results.json`. **Single seed each — read them as
+`scripts/robustness_scale_results.json`. **Single seed each: read them as
 signals, not benchmarks.**
 
 | run | model / task | training | clean cost | quantization | pruning | combined |
@@ -1346,7 +1346,7 @@ signals, not benchmarks.**
 | scale | Phi-2 2.7B / MMLU | **LoRA r=16** | -1.17pp | 0/2 | 1/2 | 0/2 |
 
 The DistilBERT run also tested inference-time neuron dropout at 10% and 20%,
-which the standard model won both times — by 0.5pp and 0.6pp, inside that run's
+which the standard model won both times, by 0.5pp and 0.6pp, inside that run's
 noise floor. The scale runs do not test dropout, so it has no column here.
 
 The two GPT-2 rows are a controlled comparison: identical model, task, data,
@@ -1435,7 +1435,7 @@ the adaptation cannot.
   withdrawn**; it predated exp28b and contradicted the 631M row in
   [When to use SAL](#when-to-use-sal). What remains unmeasured is above 631M,
   and self-supervised training at scale outside the one corrected recipe.
-- **Quantization-only resilience.** Five seeds put `int4` at +0.21pp on 3/5 —
+- **Quantization-only resilience.** Five seeds put `int4` at +0.21pp on 3/5,
   no consistent effect. `int8` is consistent but small (+0.73pp), and measured
   on a different backend than v0.4.0's. If you never prune, do not assume SAL
   buys you anything at INT4; measure it on your model.
@@ -1455,8 +1455,8 @@ the adaptation cannot.
 - **Why the effect size differs so much between the two studies.** ViT gained
   +14 to +20pp under pruning where GPT-2 Medium gained +2.45pp. The pattern fits
   "SAL recovers damage in proportion to how much there is", but that is a
-  post-hoc reading of two points. It is *not* a size story — the larger gain
-  came from the smaller model — and size, modality, architecture and task
+  post-hoc reading of two points. It is *not* a size story (the larger gain
+  came from the smaller model), and size, modality, architecture and task
   difficulty are confounded across the two runs.
 - **Whether SAL costs clean accuracy.** It cost nothing on GPT-2 (+0.57pp on
   5 seeds) and 1.03pp on ViT (0/3 seeds). Two architectures, two answers.
@@ -1499,14 +1499,14 @@ actually costs and `PlasticityScanner` to choose where to cut.
 
 ## Continual learning without replay buffers
 
-### StructuralGuard — protect what matters when you fine-tune
+### StructuralGuard: protect what matters when you fine-tune
 
 When you fine-tune a trained model on a new task, it quietly overwrites the
 structure that carried the old one. `StructuralGuard` reads the model's
 structural map and **freezes the critical attention heads** (hub layers,
 structural bottlenecks, and the functionally unique heads) while leaving the
 redundant heads free to absorb the new task. No EWC, no replay buffer, no
-distillation — the topology itself decides what to protect.
+distillation: the topology itself decides what to protect.
 
 ```python
 from sal import StructuralGuard
@@ -1530,11 +1530,11 @@ guard.save("model_guard.json")     # serialize; reload before task C, D, ...
 guard = StructuralGuard.load("model_guard.json")
 ```
 
-Protection is at the **head level** — some heads in a layer can be frozen while
+Protection is at the **head level**: some heads in a layer can be frozen while
 others in the same layer keep learning. `protection_level` (0.0–1.0) sets the
 fraction of the most critical heads to protect.
 
-HuggingFace `Trainer`? Use the callback — it applies protection on
+HuggingFace `Trainer`? Use the callback, it applies protection on
 `train_begin`, measures drift on `train_end`:
 
 ```python
@@ -1547,7 +1547,7 @@ trainer.train()
 print(callback.drift_report.summary)
 ```
 
-### DriftMonitor — measure structural forgetting after any fine-tuning
+### DriftMonitor: measure structural forgetting after any fine-tuning
 
 `DriftMonitor` quantifies how much a model's structure moved, guarded or not.
 Snapshot before and after, then compare.
@@ -1591,7 +1591,7 @@ trainer.train(num_epochs=5)
 
 The masker is already installed and already masking when your callback is
 entered, so a callback that ignores `mask_module` entirely is still SAL-trained.
-You get it as the fourth argument for the case that needs it — reading an
+You get it as the fourth argument for the case that needs it, reading an
 *unperturbed* target mid-step:
 
 ```python
@@ -1625,7 +1625,7 @@ to an invertible linear map, so a model whose heads have been physically sliced
 out is still comparable to the original despite the width change.
 
 `compression_report()` bundles all of it, and reports any metric it could not
-compute as `None` *with the reason* under `"skipped"` — an unexplained `None`
+compute as `None` *with the reason* under `"skipped"`: an unexplained `None`
 in a benchmark table is indistinguishable from a measured zero.
 
 ### Seeing what changed
@@ -1637,7 +1637,7 @@ compare_feature_maps(original, compressed, image, save_path="before_after.png")
 
 Both rows share one colour scale, deliberately. Per-panel normalization rescales
 a model whose activations collapsed toward zero back up to full range, so it
-renders as identical to the original — hiding the exact failure the figure
+renders as identical to the original: hiding the exact failure the figure
 exists to show.
 
 Architectures: `ijepa` and `dinov2` join the auto-detected list.
@@ -1648,7 +1648,7 @@ ImageNet-100, five epochs per arm on one A100. The SAL arm trains with
 `mask_ratio=0.3`; the control trains identically without head masking. Both are
 then pruned post hoc and scored on frozen representations.
 
-**I-JEPA ViT-H/14 (631M)** — SAL wins **35 of 36** paired comparisons across
+**I-JEPA ViT-H/14 (631M)**, SAL wins **35 of 36** paired comparisons across
 three seeds:
 
 | pruning | metric | SAL | control | delta | SAL ahead |
@@ -1663,7 +1663,7 @@ little", not as the +2.45pp GPT-2 or +14pp ViT-base effect. No cost on the
 unpruned model (83.2% vs 83.1% probe). At **70%** pruning SAL and control are
 indistinguishable, whether SAL trains at 30% or 70% masking.
 
-**DINOv2 ViT-L/14 (304M)** — one seed, SAL wins 13 of 18. DINOv2 is much more
+**DINOv2 ViT-L/14 (304M)**: one seed, SAL wins 13 of 18. DINOv2 is much more
 fragile to head removal: at 50% both arms collapse. Where it survives, the gap is
 larger:
 
@@ -1692,28 +1692,28 @@ are single-seed. Raw numbers in `data/results/`.
 > obtained; see `results/lumi_v060/EXP28_JEPA_1B.md`.
 
 See [`examples/jepa_sal.py`](examples/jepa_sal.py),
-[`scripts/run_jepa_sal.py`](scripts/run_jepa_sal.py) (standalone — any GPU box
+[`scripts/run_jepa_sal.py`](scripts/run_jepa_sal.py) (standalone: any GPU box
 over SSH, `bash scripts/setup_runpod.sh` to prepare one) and
 [`scripts/modal_jepa_sal.py`](scripts/modal_jepa_sal.py) (Modal). Read the
-caveats in all of them — in particular, Meta never released an I-JEPA ViT-B/16,
+caveats in all of them, in particular, Meta never released an I-JEPA ViT-B/16,
 the training objective is I-JEPA-*shaped* rather than I-JEPA, and the default
 table compares head *selection* rather than SAL training (`--control` adds the
 arm that tests SAL training itself).
 
 ## Examples
 
-- [`examples/quickstart.py`](examples/quickstart.py) — 3-line SAL training on DistilBERT
-- [`examples/standalone_fi.py`](examples/standalone_fi.py) — Fragility Index scan, no training
-- [`examples/full_control.py`](examples/full_control.py) — manual config + standalone trainer
-- [`examples/compare_with_without_sal.py`](examples/compare_with_without_sal.py) — SAL vs. baseline under compression
-- [`examples/jepa_sal.py`](examples/jepa_sal.py) — SAL on a self-supervised vision encoder, with a custom training step (`--smoke` runs on CPU)
+- [`examples/quickstart.py`](examples/quickstart.py): 3-line SAL training on DistilBERT
+- [`examples/standalone_fi.py`](examples/standalone_fi.py): Fragility Index scan, no training
+- [`examples/full_control.py`](examples/full_control.py): manual config + standalone trainer
+- [`examples/compare_with_without_sal.py`](examples/compare_with_without_sal.py): SAL vs. baseline under compression
+- [`examples/jepa_sal.py`](examples/jepa_sal.py): SAL on a self-supervised vision encoder, with a custom training step (`--smoke` runs on CPU)
 
 New here? Start with [docs/getting_started.md](docs/getting_started.md).
 
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md) for what's shipped, what's next, and how to request
-features — including the full evidence trail behind the robustness claims,
+features, including the full evidence trail behind the robustness claims,
 losses included. v0.5.0 shipped `CompressionPipeline`, `slice_heads()`,
 `quantize()`, and the five-seed validation above. v0.5.1 opened SAL to
 self-supervised encoders. v0.6.x added DropHead, `probe()` as the router, and
@@ -1747,10 +1747,11 @@ of everything above:
 - **An extended `CompressionPipeline`** that wires those stages in, and
   **compliance reports** and **fleet monitoring** for deployed models.
 
-Everything documented elsewhere in this README: SAL head masking, aligned
-pruning with `uniform_per_layer` and `slice_heads()`, `FIScanner`,
-`PlasticityScanner`, `RobustnessTest`, `StructuralGuard`, `probe()` and
-`CompressionPipeline`: is in this package and needs nothing else.
+Everything documented elsewhere in this README (SAL head masking,
+aligned pruning with `uniform_per_layer` and `slice_heads()`,
+`FIScanner`, `PlasticityScanner`, `RobustnessTest`, `StructuralGuard`,
+`probe()` and `CompressionPipeline`) is in this package and needs nothing
+else.
 
 ## Citation
 
@@ -1792,6 +1793,6 @@ Contact: david.martin@cognitive-engineering.dev
 
 ## License
 
-BSL 1.1 — free for research and evaluation. Commercial production requires a license.
+BSL 1.1: free for research and evaluation. Commercial production requires a license.
 
 Built by [Cognitive Engineering](https://cognitive-engineering.dev) in Switzerland.
