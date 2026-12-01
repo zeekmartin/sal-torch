@@ -1103,9 +1103,17 @@ its own published figures. Nothing measured depends on these.
   in line endings, with `dist-info/RECORD` differing because it records those
   files' hashes. The code is the same either way, but the digests cannot be
   compared, and a release check whose strongest question is "is this the
-  artifact that was tested" then cannot be answered. One line fixes it, at the
-  cost of a one-off renormalisation of every tracked `.py` file, which is why
-  it waits for its own release rather than landing on a tagged tree.
+  artifact that was tested" then cannot be answered.
+
+  **Landed, and it is a partial fix: measured, not assumed.** With the rule in
+  place a local build agrees with the CI build on **all 28 members, byte for
+  byte**, with the same member order, sizes and compression. The digests still
+  differ, by the zip header's `create_system` byte (3 = Unix on CI, 0 =
+  Windows), so **byte-identity across operating systems is not reachable this
+  way**. The remaining item is therefore not a line of configuration but a
+  change of practice: **test the CI-built artifact itself**, by taking the
+  wheel from the build that publishes it, rather than rebuilding the same
+  source locally and comparing digests that cannot match.
 - **The epoch-1 control gate as a shipped safeguard**, and the **FFN-ratio
   router**. Both specced below.
 
