@@ -1095,6 +1095,17 @@ its own published figures. Nothing measured depends on these.
   the floor by 113x on the smallest model and 8.4x on the largest. What
   scales is "use a logit statistic", not the number, so a shipped check needs
   a per-model calibration step. That is a design question rather than a port.
+- **`*.py text eol=lf` in `.gitattributes`**, a v0.8.1 item. Releases are
+  published by CI on tag, so the distributed wheel is built on Linux, while a
+  local build on Windows goes through `core.autocrlf`. With no rule for `*.py`
+  the two artifacts therefore differ: for v0.8.0 the published wheel and a
+  locally built one hold the **same 28 members** and 21 of them differ **only**
+  in line endings, with `dist-info/RECORD` differing because it records those
+  files' hashes. The code is the same either way, but the digests cannot be
+  compared, and a release check whose strongest question is "is this the
+  artifact that was tested" then cannot be answered. One line fixes it, at the
+  cost of a one-off renormalisation of every tracked `.py` file, which is why
+  it waits for its own release rather than landing on a tagged tree.
 - **The epoch-1 control gate as a shipped safeguard**, and the **FFN-ratio
   router**. Both specced below.
 

@@ -127,7 +127,13 @@ try:
 finally:
     sys.meta_path.remove(wire)
 out["modules_imported"] = len(names)
-out["tripwire_tripped"] = wire.tripped
+# A SNAPSHOT, not an alias. The can-fail check below trips the same wire on
+# purpose, and binding the live list here made that deliberate trip read as
+# a boundary breach by the published package: the published 0.8.0 wheel was
+# reported as importing sal_pro when its 25 modules import nothing of the
+# kind. The filter that was meant to undo it rebound `wire.tripped` to a new
+# list, which left this entry pointing at the old one.
+out["tripwire_tripped"] = list(wire.tripped)
 
 # The tripwire must be able to fail, or it proves nothing.
 sys.meta_path.insert(0, wire)
@@ -141,7 +147,6 @@ try:
         out["tripwire_works"] = False
 finally:
     sys.meta_path.remove(wire)
-wire.tripped = [t for t in wire.tripped if t != "sal_pro"]
 
 # --- the release's own headline behaviours, in the installed copy -------
 import inspect
