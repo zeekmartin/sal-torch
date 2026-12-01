@@ -213,6 +213,31 @@ and spread beside it.
   the report counts the scales the format would store, which is the real cost
   of grouping.
 
+  **Its INT4 cost is lower than this project's published INT4 column, and
+  the two are not comparable.** The column was produced by a helper whose
+  eligibility test skips only modules named `classifier`, so on a decoder it
+  quantized `lm_head` as well, and on a model with tied embeddings that
+  rounds the embedding too. `sal.quantize`'s `DEFAULT_SKIP` protects the
+  output projection, which is standard practice and the thing that would
+  otherwise dominate the loss, so **v0.8.0 rounds strictly fewer weights and
+  pays strictly less for it**.
+
+  Measured on Qwen2.5-1.5B, three seeds, against the matched dense control
+  that received the same recovery, in the v0.8.0 acceptance test:
+
+  | what was rounded | INT4 group-128 cost |
+  |---|---|
+  | the shipped default, output projection protected | **+0.1463 nats** (sd 0.0101) |
+  | the published column's set, `lm_head` included | **+0.2247 nats** (sd 0.0027) |
+
+  The second figure reproduces the published **+0.2247** exactly, which is
+  what identifies the difference as the skip list and nothing else. **The
+  shipped default is kept**: protecting the output projection is the right
+  default and the cheaper one. What follows is that **a v0.8.0 INT4 number
+  must not be compared against this project's pre-v0.8.0 INT4 column**, in
+  either direction, because the two measure different sets of weights. Pass
+  `skip=("classifier",)` to reproduce the old column deliberately.
+
 - **`CompressionPipeline.matched_control()`**, and `recover(control_run=True)`.
   The pipeline can now train the matched dense control that every pruning cost
   in this project is measured against, **through the same `recover_model` the
