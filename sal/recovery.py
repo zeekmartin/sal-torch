@@ -1000,13 +1000,27 @@ def passes(dataset, batch_size: int, shuffle, seed: int) -> tuple:
 
 SEED_DEAD = (
     "seed=%d and seed=%d produce the BYTE-IDENTICAL visitation order over "
-    "this dataset, so the seed does not reach data sampling and every "
-    "'seed' of this run is the same run. Measured: one campaign produced 55 "
-    "bit-identical cells over ten seeds this way, and the spread it "
-    "reported was a spread of nothing. Either the dataset is a single batch "
-    "or a sampler is ignoring the generator. Pass shuffle=False if a fixed "
-    "order is what you want, which is recorded as such and is how a "
-    "published run that walked its data in order is reproduced.")
+    "this dataset of %d item(s), so the seed does not reach data sampling "
+    "and every 'seed' of this run is the same run. Measured: one campaign "
+    "produced 55 bit-identical cells over ten seeds this way, and the "
+    "spread it reported was a spread of nothing. A sampler is ignoring its "
+    "generator. Pass shuffle=False if a fixed order is what you want, which "
+    "is recorded as such and is how a published run that walked its data "
+    "in order is reproduced.")
+
+#: A dataset of fewer than two items has no order to vary, so two seeds walk
+#: it identically for a reason that is **arithmetic rather than a defect**.
+#: Reported, not raised: accusing a sampler of ignoring its generator when
+#: the real cause is that there is one batch is a guard that cries wolf, and
+#: the first thing a user does with one of those is turn it off. The first
+#: version of this check did exactly that, and four tests of unrelated
+#: behaviour began failing with a sampler accusation.
+SEED_NOTHING_TO_VARY = (
+    "the dataset has %d item(s), so there is no order to vary and every "
+    "seed walks it identically. That is arithmetic, not a sampler ignoring "
+    "its generator, so it is recorded rather than raised. Every 'seed' of a "
+    "sweep over this dataset is nevertheless the same run as far as the "
+    "data order goes.")
 
 
 def sampling_order_digest(dataset, shuffle, seed):
@@ -1047,10 +1061,19 @@ def check_seed_reaches_sampling(dataset, shuffle, seed) -> dict:
                 "why": ("the visitation order does not depend on the seed by "
                         "construction: shuffle is off, or the dataset is "
                         "only iterable and keeps its own order")}
+    try:
+        n = len(dataset)
+    except TypeError:
+        n = None
+    if n is not None and n < 2:
+        return {"order_digest": here, "seed_reaches_sampling": False,
+                "items": n, "why": SEED_NOTHING_TO_VARY % (n,)}
     other = sampling_order_digest(dataset, shuffle, int(seed) + 1)
     if here == other:
-        raise RecoveryError(SEED_DEAD % (int(seed), int(seed) + 1))
+        raise RecoveryError(SEED_DEAD % (int(seed), int(seed) + 1,
+                                         n if n is not None else -1))
     return {"order_digest": here, "seed_reaches_sampling": True,
+            "items": n,
             "why": "seed=%d and seed=%d walk the data differently"
                    % (int(seed), int(seed) + 1)}
 
@@ -1247,7 +1270,7 @@ def recover_model(model, train_dataset, *,
             "recovery learning rate %.17g is DECLARED from the measured "
             "1/width rule and was not validated by a probe at hidden %s. "
             "The probed widths are %s. The record says so.",
-            lr, lr_rec["hidden_size"], (DECODER_LR_PROBED_WIDTHS,))
+            lr, lr_rec["hidden_size"], DECODER_LR_PROBED_WIDTHS)
 
     device = device or next(model.parameters()).device
     torch.manual_seed(seed)

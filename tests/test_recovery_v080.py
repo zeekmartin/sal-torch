@@ -471,10 +471,36 @@ def test_a_real_recovery_records_the_check(tiny_model):
 # ============================================== S4: a seed that is a dead input
 def test_two_seeds_that_walk_the_data_identically_raise():
     """One campaign produced 55 bit-identical cells over ten seeds, and the
-    spread it reported was a spread of nothing."""
-    one = _data(n=1)                     # a single batch: no order to vary
-    with pytest.raises(RecoveryError, match="BYTE-IDENTICAL visitation"):
-        check_seed_reaches_sampling(one, True, 42)
+    spread it reported was a spread of nothing.
+
+    Produced by a sampler that ignores its generator, which is the defect,
+    rather than by a dataset with nothing to permute, which is arithmetic.
+    The two are built separately here because the first version of this
+    guard could not tell them apart.
+    """
+    data = _data(n=8)
+    real = R.sampling_order_digest
+    try:
+        R.sampling_order_digest = lambda ds, sh, sd: ("same" if sh else None)
+        with pytest.raises(RecoveryError, match="BYTE-IDENTICAL visitation"):
+            check_seed_reaches_sampling(data, True, 42)
+    finally:
+        R.sampling_order_digest = real
+
+
+def test_a_dataset_with_nothing_to_permute_is_reported_not_accused():
+    """A one-batch dataset has no order to vary, and the cause is its size.
+
+    Accusing a sampler of ignoring its generator here is a guard that cries
+    wolf, and the first thing a user does with one of those is turn it off.
+    So it is recorded, with the item count, and the record still says every
+    seed walks it identically.
+    """
+    rec = check_seed_reaches_sampling(_data(n=1), True, 42)
+    assert rec["seed_reaches_sampling"] is False
+    assert rec["items"] == 1
+    assert "no order to vary" in rec["why"]
+    assert "not a sampler ignoring" in rec["why"]
 
 
 def test_a_live_seed_passes_and_the_digest_lands_in_the_record():
@@ -514,9 +540,26 @@ def test_a_recovery_carries_the_sampling_record(tiny_model):
 
 
 def test_the_dead_seed_is_caught_through_recover_model(tiny_model):
-    with pytest.raises(RecoveryError, match="BYTE-IDENTICAL"):
-        recover_model(tiny_model, _data(n=1), domain="test", epochs=1,
-                      lr=1e-5, batch_size=2)
+    """End to end, with the defect's own shape rather than a one-batch set."""
+    real = R.sampling_order_digest
+    try:
+        R.sampling_order_digest = lambda ds, sh, sd: ("same" if sh else None)
+        with pytest.raises(RecoveryError, match="BYTE-IDENTICAL"):
+            recover_model(tiny_model, _data(n=8), domain="test", epochs=1,
+                          lr=1e-5, batch_size=2)
+    finally:
+        R.sampling_order_digest = real
+
+
+def test_a_one_batch_recovery_runs_and_records_why(tiny_model):
+    """The case the first version of this guard refused outright: four tests
+    of unrelated behaviour used a one-batch dataset and all four started
+    failing with a sampler accusation."""
+    rec = recover_model(tiny_model, _data(n=1), domain="test", epochs=1,
+                        lr=1e-5, batch_size=2)
+    assert rec["steps"] == 1
+    assert rec["sampling"]["seed_reaches_sampling"] is False
+    assert rec["sampling"]["items"] == 1
 
 
 # ================================================= S6: the sharded clip
