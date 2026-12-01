@@ -1,16 +1,16 @@
-# exp14 — SAL's advantage survives the uniform constraint, and is now sliceable
+# exp14: SAL's advantage survives the uniform constraint, and is now sliceable
 
 `PHASE2D.md` left one gating question. SAL beat DropHead by +2.11pp on its own
 trained head set, but the set was not uniform per layer, so `slice_heads()` could
 not express it: the accuracy win existed only under masking, which removes no
 weight and no matmul. The open question was whether constraining the draw to an
-equal quota per layer — the thing that makes the set sliceable — would cost the
+equal quota per layer (the thing that makes the set sliceable) would cost the
 adaptation, since it constrains what SAL may choose.
 
 **It does not.** And the gain now survives physical slicing.
 
 Same protocol as exp12: ViT-B/16 / ImageNet-100, 10 seeds, 5 epochs, every arm
-scored under two perturbations of identical size — SAL's own trained set
+scored under two perturbations of identical size, SAL's own trained set
 (`aligned`) and random sets of the same size averaged over 20 draws shared across
 arms (`random`). New in exp14: `SALConfig(uniform_per_layer=True)`, the random
 draws are uniform per layer too (the shapes must match or the comparison measures
@@ -53,10 +53,10 @@ split evenly, so the target snaps to 48.
 **1. The constraint is free.** Under the global draw exp12 measured +10.92pp and
 +31.05pp for aligned-vs-random; under the uniform draw, +13.67pp and +29.06pp.
 Within noise of each other at 0.5 and better at 0.3. Constraining *which* heads
-SAL may pick does not cost the adaptation — only the quota per layer is fixed,
+SAL may pick does not cost the adaptation: only the quota per layer is fixed,
 and selection within a layer stays uniformly random.
 
-**2. It is still adaptation, not selection — on this architecture.** The
+**2. It is still adaptation, not selection, on this architecture.** The
 `baseline` control behaves
 exactly as in exp12: its aligned-vs-random interval spans zero at both ratios and
 the point estimate is *negative* (−3.09, −5.14pp), on 4/10 and 2/10 seeds. An
@@ -71,7 +71,7 @@ heads; the trained model's relationship to it is what matters.
 > of it. The claim above is scoped to ViT-B/16 / ImageNet-100.
 
 **3. The gain survives physical slicing, which is the new result.** Masked and
-sliced accuracy agree to **±0.01pp over 10 seeds** — the equivalence is exact, as
+sliced accuracy agree to **±0.01pp over 10 seeds**: the equivalence is exact, as
 it should be, and now measured rather than assumed. So the comparison can be
 restated in deployment terms: at **16.5% fewer parameters**, a SAL model pruned
 on its own set scores **+1.36pp** above a DropHead model pruned on a random set
@@ -111,8 +111,8 @@ Both statements are needed. A page quoting either alone misrepresents the method
 
 ## Corrections to earlier phases
 
-- `PHASE2D.md`'s catch — "the accuracy win cannot presently become a size or
-  speed win" — is **resolved**, not merely restated. It was accurate when
+- `PHASE2D.md`'s catch ("the accuracy win cannot presently become a size or
+  speed win") is **resolved**, not merely restated. It was accurate when
   written; `uniform_per_layer` removes it.
 - `PHASE2D.md` recommended making the draw uniform and re-running exp12 as "the
   gating experiment for whether SAL's advantage is deployable at all". That

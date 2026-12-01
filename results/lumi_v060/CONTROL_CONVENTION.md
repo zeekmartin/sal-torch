@@ -16,8 +16,8 @@ So every table reports the two effects **separately**:
 - **pruning cost** = arm − dense control at the *same* epoch count. What the
   compression cost.
 
-An arm's accuracy against the pretrained checkpoint may still be quoted — it
-answers "does this beat the weights I downloaded?", which is a real question —
+An arm's accuracy against the pretrained checkpoint may still be quoted: it
+answers "does this beat the weights I downloaded?", which is a real question,
 but it is never the headline and never labelled a pruning cost.
 
 ## The control ladder, ViT-B/16 on ImageNet-1k
@@ -29,17 +29,17 @@ masked.**
 
 | dense control | top-1 | INT4 | seeds | fine-tuning gain |
 |---|---|---|---|---|
-| 0 ep — pretrained checkpoint | 78.44% | 77.23% | deterministic | — |
-| **2 ep** | **81.554%** | **80.273%** | 3 — 81.676 / 81.524 / 81.462, sd 0.11 | **+3.11pp** (INT4 +3.04) |
-| 5 ep — exp31, this harness | 80.556% | 78.956% | 1 | +2.12pp |
-| 5 ep — exp25 arm 1a | 80.44% | 79.01% | 3 — sd 0.05 | +2.00pp (INT4 +1.78) |
+| 0 ep: pretrained checkpoint | 78.44% | 77.23% | deterministic | — |
+| **2 ep** | **81.554%** | **80.273%** | 3: 81.676 / 81.524 / 81.462, sd 0.11 | **+3.11pp** (INT4 +3.04) |
+| 5 ep: exp31, this harness | 80.556% | 78.956% | 1 | +2.12pp |
+| 5 ep: exp25 arm 1a | 80.44% | 79.01% | 3: sd 0.05 | +2.00pp (INT4 +1.78) |
 
 Sources: `exp32_ctrl_s{42,123,456}/exp31_dense_control.json` (2 ep),
 `exp31_s42/` (5 ep), `EXP25_ALIGNED.md` (5 ep, 3 seeds).
 
 **Use the row that matches the arm's epoch count.** A 2-epoch recovery arm goes
 against 81.554%; a 5-epoch one against 80.44%. Mixing them is the error this
-page exists to prevent, and it is worth 1.1pp — larger than most of the effects
+page exists to prevent, and it is worth 1.1pp: larger than most of the effects
 being measured.
 
 ## Compare within a seed where the arm is single-seed
@@ -50,7 +50,7 @@ seed, score it against **that seed's own control**, not the three-seed mean.
 
 ## The fine-tuning gain is not constant in the epoch count
 
-It is **+3.11pp at 2 epochs and +2.00pp at 5** — the dense arm, with nothing
+It is **+3.11pp at 2 epochs and +2.00pp at 5**: the dense arm, with nothing
 pruned, is 1.11pp *better* after 2 epochs than after 5. This is a property of
 the recipe on this dataset, and it is the reason the convention matters: an
 effect that size will swamp a pruning comparison that reads the control off the

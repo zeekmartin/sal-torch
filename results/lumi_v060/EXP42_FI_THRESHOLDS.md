@@ -1,4 +1,4 @@
-# exp42 — the layer-classification thresholds, and the FI probe-noise floor
+# exp42: the layer-classification thresholds, and the FI probe-noise floor
 
 **ViT-B/16, `evanarlian/imagenet_1k_resized_256`, AMD MI250X / ROCm 6.2.**
 Two runs, six probe draws in all, 0.11 GPU-hours:
@@ -33,7 +33,7 @@ unnormalised probe.
    number agrees at every threshold; the *layers* agree at two. A count is
    not a diagnosis.
 4. **`classify_layers_by_rank` is stable at k=1 and k=5 and unstable at
-   k=3** — a structural fact about this model, not a defect, and the
+   k=3**: a structural fact about this model, not a defect, and the
    actionable recommendation on this page.
 
 ## 1. The probe-noise floor
@@ -57,13 +57,13 @@ input, so these are nine draws of one quantity.
 > more draws: each of the four three-draw subsets understated it, by between
 > 12% and 53%.
 
-This is a floor, not an error bar — a min/max over draws is not a tolerance
+This is a floor, not an error bar: a min/max over draws is not a tolerance
 interval, which is a lesson this page paid for. The reference gate built on
 the three-draw min/max rejected a *legitimate* reading (job 23713581 failed on
 0.064078, one edge below a bound derived from nine earlier draws). The gate's
 band is now [0.050, 0.100]: wide enough never to adjudicate sampling noise,
-narrow enough to catch the failures it exists for — an unnormalised uint8
-probe reads 0.132039 and a 64-image probe 0.151456 — with a test pinning those
+narrow enough to catch the failures it exists for, an unnormalised uint8
+probe reads 0.132039 and a 64-image probe 0.151456, with a test pinning those
 four numbers.
 
 The graph's own resolution is one edge, **1/1030 = 0.00097**. The probe noise
@@ -79,7 +79,7 @@ Same model, same normalised construction, same edge density, two probe sizes:
 | 64 | 0.151456 | [`exp42_norm/…_64img.json`](exp42_norm/exp42_fi_thresholds_64img.json) |
 | 500–512 | 0.064078 – 0.081553 | the nine draws above |
 
-**A factor of roughly two, on the same model** — larger than any compression
+**A factor of roughly two, on the same model**: larger than any compression
 effect measured in this campaign (`EXP37_FI_COMPRESSED.md`).
 
 > **An FI figure without its `num_samples` is not interpretable**, exactly as
@@ -97,12 +97,12 @@ are CRITICAL on *every* draw rather than how many:
 
 | `critical_thr` | always CRITICAL | never | undecided | set stable |
 |---|---|---|---|---|
-| 0.05 | 0,1,2,3,4,5,7,8,9,10,11 | 1 | none | yes — but 11 of 12, saturated |
+| 0.05 | 0,1,2,3,4,5,7,8,9,10,11 | 1 | none | yes, but 11 of 12, saturated |
 | 0.10 | 0,1,2,3,4,9,10,11 | 1 | L5 (5/6), L7 (5/6), L8 (4/6) | no |
 | 0.15 | 0,1,2,3,4,9 | 1 | L5, L7, L8, L10, L11 | no |
 | 0.20 | 0,1,2,3,4 | 3 | L5, L8, L9, L11 | no |
-| **0.25** | **0,1,2,4** | **7** | **L3 (4/6)** | **no — one layer** |
-| 0.30 | 0,1,2,4 | 7 | L3 (4/6) | no — one layer |
+| **0.25** | **0,1,2,4** | **7** | **L3 (4/6)** | **no: one layer** |
+| 0.30 | 0,1,2,4 | 7 | L3 (4/6) | no: one layer |
 | 0.35 | 0,2 | 7 | L1, L3, L4 (4/6 each) | no |
 
 **0.25 and 0.30 are the only informative thresholds where a single layer is
@@ -111,8 +111,8 @@ twelve layers CRITICAL, because 5% of an FI of 0.073 on a 1030-edge graph is
 **3.8 edges**, and a bar under four edges high is one nearly every layer
 clears.
 
-So the shipped default is vindicated — by a criterion the earlier run did not
-apply — and it still carries a one-layer uncertainty. **A single-probe
+So the shipped default is vindicated (by a criterion the earlier run did not
+apply), and it still carries a one-layer uncertainty. **A single-probe
 classification of this model at the default returns `{0,1,2,4}` plus layer 3
 about two-thirds of the time.**
 
@@ -126,7 +126,7 @@ about two-thirds of the time.**
 Taken alone, the 512 run says 0.25 is probe-stable. Taken alone, the 500 run
 says its count is not even constant. Both are right about their own three
 draws. **The reconciliation is layer 3**, whose relative delta over the six
-draws reads 0.2398 / 0.2489 / 0.3553 / 0.3999 / 0.5509 / 0.6044 — it straddles
+draws reads 0.2398 / 0.2489 / 0.3553 / 0.3999 / 0.5509 / 0.6044: it straddles
 0.25, so a threshold there classifies it by the luck of the draw. Neither run
 could see that with three draws.
 
@@ -165,24 +165,24 @@ Rank of each layer by relative FI delta (1 = most sensitive), six draws:
 | k | top-k identical on all 6 draws | intersection | union |
 |---|---|---|---|
 | 1 | **yes** | `{2}` | `{2}` |
-| 3 | **no** | `{2}` — one of three | `{0,1,2,3,4}` |
+| 3 | **no** | `{2}`: one of three | `{0,1,2,3,4}` |
 | 5 | **yes** | `{0,1,2,3,4}` | `{0,1,2,3,4}` |
 
 **The five most sensitive layers are the same five on every draw. Their order
 is not.** Layers 0, 1, 3 and 4 permute freely among ranks 2–5 while
 collectively staying above every other layer, so `k=3` cuts through a block
 that has no stable internal ordering and returns `{2,0,4}` on one draw and
-`{2,3,1}` on another — one layer in common out of three.
+`{2,3,1}` on another: one layer in common out of three.
 
 That makes the recommendation concrete, and it is not the one the previous
 revision of this page gave:
 
 > **Use `classify_layers_by_rank(deltas, k=5)` on this model**, which returns
 > `{0,1,2,3,4}` on 6 of 6 draws. `k=1` is also exact. **`k=3` is the worst
-> available choice — and it is the function's default.**
+> available choice, and it is the function's default.**
 
 A rank API is still the better of the two, because it does not require
-guessing a number — but it is not probe-free, and whether a given `k` is
+guessing a number, but it is not probe-free, and whether a given `k` is
 stable is a property of the model's delta distribution, not of the API. A
 caller who needs a layer set that survives re-probing should intersect several
 draws; on this model three draws suffice to recover `{0,1,2,3,4}`.
@@ -190,8 +190,8 @@ draws; on this model three draws suffice to recover `{0,1,2,3,4}`.
 ## 4. Scope
 
 - **One architecture**: 12 layers × 12 heads, FI 0.064–0.083, 1030 edges.
-  The deltas are not scale-free — they depend on the model, the probe and the
-  edge density — so neither the threshold result nor the 0.0175 floor
+  The deltas are not scale-free (they depend on the model, the probe and the
+  edge density), so neither the threshold result nor the 0.0175 floor
   transfers to a different graph without being re-measured.
 - **Two probe sizes, 500 and 512**, treated as one because the 2.4%
   difference is far inside the noise; the 64-image reading above shows the
@@ -218,7 +218,7 @@ draws; on this model three draws suffice to recover `{0,1,2,3,4}`.
    and `k=1` on 6 of 6; `k=3` shares one layer of three between draws. The
    docstring already warns that a rank does not buy probe independence and
    cites the three-draw version of exactly this, so the finding is a
-   sharpening, not a surprise — but the default should be revisited and the
+   sharpening, not a surprise, but the default should be revisited and the
    docstring should carry the top-5 result. A v0.7.0 item, not changed here.
    The earlier claim that the ordering "holds at the extremes" is right and
    incomplete: what holds is the top-5 *set*, with a stable first and last.

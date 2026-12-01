@@ -1,4 +1,4 @@
-# v0.7.0 item 1 — a recovery stage for `CompressionPipeline`
+# v0.7.0 item 1: a recovery stage for `CompressionPipeline`
 
 **Status: specification. Nothing here is implemented**, by instruction:
 implementation follows audit pass 3. Raised by the pre-report audit (pass 2)
@@ -49,7 +49,7 @@ Two consequences beyond the headline number:
 - **`accuracy_floor` fires on the wrong model.** `validate()` raises
   `PipelineError` below the floor and suggests "try a smaller `prune_ratio`".
   A user at P50 sees 9.56%, concludes the method does not work, and reduces the
-  ratio — when two epochs would have put them at 77.6%. The error message
+  ratio, when two epochs would have put them at 77.6%. The error message
   actively misdirects.
 - **Unstructured sparsity cannot be shipped at all.** It needs *mask-preserving*
   recovery: an ordinary fine-tune fills the zeros back in and the model silently
@@ -82,7 +82,7 @@ before `compress()`, matching the existing stage discipline.
 - **The docstring must carry exp29's reframing.** The peak at 2 epochs is a
   property of *this fine-tuning recipe on this dataset*, not of recovery: the
   dense control with nothing pruned declines too, and faster.
-  **Corrected 2026-11-17** — this read "the dense control with nothing pruned
+  **Corrected 2026-11-17**: this read "the dense control with nothing pruned
   also peaks at 2, and by a larger margin", and the docstring must NOT carry
   that. The control's 1-epoch and 3-epoch rungs were measured in wave 3 and
   read for the first time on 2026-11-17: the control peaks at **1** epoch
@@ -141,7 +141,7 @@ and the report gains:
 - `fine_tuning_gain_pp` = control − pretrained. What the epochs bought with
   nothing pruned.
 - `pruning_cost_pp` = compressed+recovered − control. What the compression cost.
-- `epochs_matched: bool` — true only when `control.epochs == self.epochs`.
+- `epochs_matched: bool`: true only when `control.epochs == self.epochs`.
 
 **`pruning_cost_pp` is emitted only when `epochs_matched` is true.** Otherwise
 the field is absent and the report says which control is needed. This is the
@@ -152,7 +152,7 @@ mistake survived in committed data (see `results/lumi_v060/CORRECTIONS.json`).
 When no control is supplied the report gives the **final accuracy** and one
 sentence: *the pruning cost is not isolated, because no dense control trained
 for the same number of epochs was supplied.* It prints **no delta against the
-pretrained checkpoint at all** — not even labelled as a sum. That is stricter
+pretrained checkpoint at all**, not even labelled as a sum. That is stricter
 than the experiment scripts, which report `vs_pretrained_pp` beside a
 `fine_tuning_gain_pp` for readers who know the convention, and the difference is
 deliberate: a product user reads one number and ships. A bare "+1.37pp" is how
@@ -174,7 +174,7 @@ as control − pretrained and there is no control to subtract from.
 
   > Compressed model scores 0.0956, below the accuracy_floor of 0.7000.
   > Nothing exported. This model has not been repaired: call `recover()` before
-  > `validate()` — two epochs is worth up to 68pp at 50% head pruning on the
+  > `validate()`: two epochs is worth up to 68pp at 50% head pruning on the
   > measured configuration. If you intended the one-shot number, lower
   > `accuracy_floor` or pass `strict_recovery=False`.
 
@@ -186,7 +186,7 @@ as control − pretrained and there is no control to subtract from.
 
 ## Tests
 
-CPU-only, tiny fixture, no network — cardinal rule 4.
+CPU-only, tiny fixture, no network: cardinal rule 4.
 
 1. `recover()` before `compress()` raises `PipelineError`.
 2. `epochs` defaults to 2 and the value lands in the stage record.

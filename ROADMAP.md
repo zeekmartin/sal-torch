@@ -1,6 +1,6 @@
 # Roadmap
 
-`sal-torch` makes transformers **survive compression** — by measuring what a
+`sal-torch` makes transformers **survive compression**, by measuring what a
 given model stands to lose, routing it to the method that suits it, and training
 it to reorganize around the structure you remove.
 
@@ -385,7 +385,7 @@ any arm that is not being perturbed.
 
 ---
 
-### v0.6.0 / v0.6.1 — two methods, two regimes, and the control arm that won · 2026-11
+### v0.6.0 / v0.6.1: two methods, two regimes, and the control arm that won · 2026-11
 
 Run on LUMI-G (AMD MI250X / ROCm 6.2) under a 5,000 GPU-hour EuroHPC
 allocation. The campaign that was meant to confirm SAL at scale instead
@@ -393,12 +393,12 @@ reorganised the product around what the measurements said. Full trail in
 `results/lumi_v060/`.
 
 **The setting that settles things.** ViT-B/16 on **ImageNet-1k**
-(`evanarlian/imagenet_1k_resized_256`, the open mirror of the gated set —
+(`evanarlian/imagenet_1k_resized_256`, the open mirror of the gated set:
 canonical 1000 classes, 256px shortest side), **three seeds, the full 50 000-image
 validation split**. Every earlier ImageNet-100 figure is superseded where the
 cells overlap.
 
-**DropHead — resampling the mask every step — beat SAL as a head-training
+**DropHead (resampling the mask every step) beat SAL as a head-training
 method.** It entered as SAL's control arm, to test whether progressive
 accumulation was doing anything. It was, and the sign was negative:
 
@@ -409,24 +409,24 @@ accumulation was doing anything. It was, and the sign was negative:
 | DropHead over SAL | **+42.7pp** |
 
 - **Pruning 33% of DropHead's heads costs +0.14pp against its own dense row**
-  (77.69% vs 77.54%, 76.12 vs 76.09 at INT4) — **but that row is not the
+  (77.69% vs 77.54%, 76.12 vs 76.09 at INT4), **but that row is not the
   control**. Against the dense checkpoint trained for the same five epochs with
   nothing pruned (80.44%) the cell reads **−2.75pp**, because DropHead's
   training costs **2.90pp** on its own. Earlier revisions called this "free",
   which compared an arm to itself; that wording is withdrawn. At 50% it costs
   5.0pp against its own dense row. On a fixed magnitude-chosen set DropHead is
-  **+63.5pp** over a standard fine-tune, and **+54.7pp** on SAL's own set — a
+  **+63.5pp** over a standard fine-tune, and **+54.7pp** on SAL's own set: a
   set it has no more seen than any other.
 - **DropHead is also stable**: seed-to-seed sd of 0.02-0.92pp across six
   measured rows, against SAL's 0.50-17.55pp. One SAL row reads
   60.15 / 51.83 / 26.46% on three seeds of the same configuration.
 
 **SAL keeps a narrower, real claim: one head set, fixed at training time.** On
-its own trained-for set SAL reads **76.51%** — against **34.52%** on sets it
+its own trained-for set SAL reads **76.51%**, against **34.52%** on sets it
 never saw, and against **20.33%** for the baseline checkpoint on the identical
 set. So the adaptation is genuine (+56pp) and entirely set-specific (+0.05pp of
 it is the set being intrinsically easier). The honest cost is **−3.93pp** against
-the matched baseline, at a 16.5% smaller model — not the drop its dense row
+the matched baseline, at a 16.5% smaller model, not the drop its dense row
 suggests. The ratio must be fixed too: at 33%, a subset of its own set, it falls
 to 72.76%.
 
@@ -441,7 +441,7 @@ phi-2), FI read off a pretrained checkpoint fails to predict the pruning regime
 at both ends: BERT-base has a higher FI than ViT-B/16 and loses 5pp where
 ViT-B/16 loses 62; DINOv2-large has an FI 25× lower than DeiT-small and collapses
 to chance on the same task and protocol. Parameter count does not order it
-either. What does is **how far an ordinary fine-tune falls when you prune it** —
+either. What does is **how far an ordinary fine-tune falls when you prune it**,
 which `CompressionPipeline.probe()` measures directly in two evaluation sweeps
 and no training:
 
@@ -449,7 +449,7 @@ and no training:
 |---|---|---|
 | **> 30pp** | `sal_aligned` | head training pays for itself. The route string names the *regime*, not a method. |
 | **10-30pp** | `drophead` | head training pays for itself less. |
-| **< 10pp** | `skip_heads` | head training buys nothing measurable — **the one row the evidence contradicts**, see exp34 below. |
+| **< 10pp** | `skip_heads` | head training buys nothing measurable: **the one row the evidence contradicts**, see exp34 below. |
 
 **The method is not chosen by the route; it is chosen by whether you can
 fine-tune after pruning.** If you can, magnitude selection + a 2-epoch recovery
@@ -460,20 +460,20 @@ The earlier form of this table carried "SAL, if you control the deployed head
 set" in the top row, which v0.7.0 step 3 withdraws three sections below; the
 contradiction is resolved here in favour of the withdrawal.
 
-**FI stays in the product for diagnosis and certification, not as a router** —
+**FI stays in the product for diagnosis and certification, not as a router**,
 and not as a head selector either: fragility-weighted selection loses to uniform
 random on 0/10 seeds at both mask ratios (−5.02pp and −4.77pp).
 
 **FFN pruning is where the compression actually is.** Measured against a matched
 control that saw the same five epochs with nothing pruned, at comparable size
 removed: **25% of FFN neurons costs 0.63pp** where **50% of heads costs 3.17pp**
-— heads are roughly five times more expensive per unit of size. At an identical
+, heads are roughly five times more expensive per unit of size. At an identical
 32.7% of parameters removed, all-FFN beats head+FFN by 1.55pp.
 
 **On speedup, the honest numbers.** The **highest measured speedup is 1.74×**, at
 49.1% of parameters removed (50% heads + 50% FFN) and a cost of 6.82pp, **at
-batch 32**. **At batch 1 every configuration is 1.00×** — 8.09-8.37 ms against
-8.16 ms dense — because a ViT-B/16 at batch 1 is kernel-launch bound. The 2×
+batch 32**. **At batch 1 every configuration is 1.00×**: 8.09-8.37 ms against
+8.16 ms dense, because a ViT-B/16 at batch 1 is kernel-launch bound. The 2×
 target carried by earlier versions of this roadmap **is not reachable by
 magnitude pruning on this model and has been withdrawn.** Any latency figure
 here is a batch-32 figure.
@@ -490,7 +490,7 @@ same live weights it was training, so an encoder drifting toward a low-variance
 output drags both sides of the loss down together. On that objective **loss
 progress is decoupled from representation quality**, which is why nothing being
 watched looked wrong. The lesson is now a standing rule: **gate on the control
-arm, not on completion** — see "Training harness" under v0.7.0.
+arm, not on completion**: see "Training harness" under v0.7.0.
 
 **What the corrected run then measured.** With a **frozen target encoder** (LR
 5e-6, 10% warmup, cosine decay) the control arm holds across two full
@@ -499,7 +499,7 @@ not make goes through. On a 631M self-supervised encoder, **DropHead beats SAL
 on every cell and every seed**: **+29.02pp** over the control at 50% head
 pruning against SAL's +7.89pp, **+11.88pp** at 33% where SAL reads −0.22pp and
 changes sign with the seed, and **+0.67pp on SAL's own trained-for head
-set** — the one cell where SAL was still expected to win. SAL also gives up
+set**, the one cell where SAL was still expected to win. SAL also gives up
 **12.35pp** of dense accuracy (3/3 seeds) and its best cell lands 5.11pp below
 the control's dense row. As on ViT-B/16, **pruning 33% of heads is free for
 DropHead** (−0.04pp) and 50% costs 1.14pp. 223.6 GPU-hours; 420.2 for the 1B
@@ -508,7 +508,7 @@ for SAL.
 
 ---
 
-### v0.7.0 — diagnose, route, compress, recover · 2026-11-21
+### v0.7.0: diagnose, route, compress, recover · 2026-11-21
 
 v0.6.x established that there is no single best method, and that the choice is
 measurable before any training happens. v0.7.0 makes that the shape of the
@@ -517,13 +517,13 @@ repairs.
 
 **The pipeline, in order:**
 
-1. **Diagnose** — `FIScanner` for structural fragility, reported and
+1. **Diagnose**: `FIScanner` for structural fragility, reported and
    certifiable. A diagnostic, not a decision.
-2. **Route** — `CompressionPipeline.probe()` returns `sal_aligned` /
+2. **Route**: `CompressionPipeline.probe()` returns `sal_aligned` /
    `drophead` / `skip_heads` from measured accuracy loss. Already shipped in
    v0.6.1; v0.7.0 adds routing for the FFN ratio, which currently has no
    equivalent.
-3. **Compress** — **the choice is set by whether a post-pruning fine-tune is
+3. **Compress**: **the choice is set by whether a post-pruning fine-tune is
    available, not by the route.** If it is, prune by magnitude and recover;
    head-training methods are worth +0.05pp (SAL) and +0.07pp (DropHead) as
    starting points for that fine-tune, i.e. nothing, and on BERT-base across
@@ -536,7 +536,7 @@ repairs.
    documented and supported, scoped to "no recovery possible and the deployed
    set is fixed before training". FFN neuron pruning carries the bulk of the
    size reduction.
-4. **Recover** — a short fine-tune after pruning, which is worth more than any
+4. **Recover**: a short fine-tune after pruning, which is worth more than any
    training-time masking when the deployment architecture is known. **Two
    epochs**, not five: exp29 measured the curve and it peaks at 2, with 5 below
    2 on 3/3 seeds in FP and INT4, and 10 epochs below 1. Two epochs is 39% of
@@ -546,7 +546,7 @@ repairs.
 
 **Also in v0.7.0:**
 
-- **`recover()` as a pipeline stage — item 1. IMPLEMENTED**, see the
+- **`recover()` as a pipeline stage: item 1. IMPLEMENTED**, see the
   `[Unreleased]` entry in `CHANGELOG.md`; what follows is the specification it
   was built to, kept because it carries the measured reason for every default.
   Before it, `CompressionPipeline` had no recovery stage, so every accuracy
@@ -616,7 +616,7 @@ repairs.
   learning rate climbs through the first tenth of the run, and **a
   recovery under it diverged on the most damaged arm, on every seed**.
   Two seeds came back inside the token budget and one did not, which is
-  the worst shape a failure can have — the stage returns a model, the
+  the worst shape a failure can have: the stage returns a model, the
   loss curve ends lower than it started, and nothing in the output says
   the run went through a blow-up it never fully left. So:
 
@@ -664,7 +664,7 @@ repairs.
   `data/pro/results/w3_ffn25_magnitude_s*/exp35_mlp_matched.json` and
   `data/pro/results/w3_ffn25_random_s*/exp35_mlp_matched.json`, with
   the generated table in `tables/CANONICAL_TABLES.md`.
-- **`mask_mode="drophead"` on `HeadMasker` — item 2. SHIPPED.** DropHead was
+- **`mask_mode="drophead"` on `HeadMasker`: item 2. SHIPPED.** DropHead was
   recommended throughout this document and was **not callable from the
   package**: `HeadMasker` accumulates and holds, which is SAL, and the
   per-step resampled variant existed only in
@@ -674,10 +674,10 @@ repairs.
   `"accumulate"` stays the default for backward compatibility and
   `SALConfig.auto()` does not choose between them, because they are different
   methods with different scopes.
-- **A multi-probe layer classifier — item 3.** exp42 measured
+- **A multi-probe layer classifier, item 3.** exp42 measured
   `classify_layers_by_rank` over six independent probe draws on an unchanged
-  ViT-B/16: `k=1` and `k=5` return the same set on 6 of 6 draws and `k=3` —
-  the current default — shares **one layer of three** between draws. What is
+  ViT-B/16: `k=1` and `k=5` return the same set on 6 of 6 draws and `k=3`,
+  the current default, shares **one layer of three** between draws. What is
   stable is the top-5 *block*; the ordering inside it is not, so `k=3` cuts
   through a block that has no reproducible internal order.
   **The default is not changed to 5**: `k=5` is stable on this model, and
@@ -687,10 +687,10 @@ repairs.
   unstable / undecided** rather than a single ranked list, so the caller sees
   the reproducibility instead of inferring it. Same for `classify_layers`,
   whose shipped `critical_thr = 0.25` leaves exactly one layer of twelve
-  undecided on this model (layer 3, CRITICAL on 4 of 6 draws) — the best
+  undecided on this model (layer 3, CRITICAL on 4 of 6 draws): the best
   threshold in the swept range, and still not a stable partition.
   Source: `results/lumi_v060/EXP42_FI_THRESHOLDS.md`.
-- **Say what a CRITICAL label is for — item 4.** `classify_layers`'
+- **Say what a CRITICAL label is for, item 4.** `classify_layers`'
   documentation must state that the label is **descriptive, not pruning
   advice**: it says a layer's removal moves FI, not that the layer should be
   kept or dropped. exp17 tested FI as a compression router across six
@@ -704,7 +704,7 @@ repairs.
 - **Make DropHead's masking cheaper than a forward hook.** Measured on
   BERT-base (exp34's smoke, MI250X, seq 128, batch 32): a plain fine-tune runs
   at **453 samples/s** and the same fine-tune with DropHead's per-step
-  resampled masking runs at **284 samples/s** — the hooks cost **~37% of
+  resampled masking runs at **284 samples/s**, the hooks cost **~37% of
   training throughput**. DropHead is the default method, so that overhead is
   paid on every recommended run. Two things to do, in order: **measure the
   same overhead on a ViT**, where the attention block is a smaller share of
@@ -713,21 +713,21 @@ repairs.
   the output projection, and keep whichever is faster at identical masks. The
   hook is what makes the mechanism architecture-agnostic, so a faster path has
   to be shown equivalent before it replaces it, not instead of it.
-- **The training harness safeguard** — the control gate, promoted from
+- **The training harness safeguard**: the control gate, promoted from
   experiment script to library. Specced below.
-- **A corrected self-supervised recipe** — **done, validated** (exp28b): a
+- **A corrected self-supervised recipe**, **done, validated** (exp28b): a
   frozen target encoder, LR 5e-6, 10% warmup, cosine decay. The control arm holds
   across two full ImageNet-1k epochs on 3/3 seeds, against the ~32pp collapse of
   the uncorrected recipe. What remains for v0.7.0 is exposing it as a supported
   path rather than an experiment file.
-- **Topology-guided distillation** — distillation throws away the teacher's
+- **Topology-guided distillation**: distillation throws away the teacher's
   structure and hopes the student rediscovers it. If we know which of the
   teacher's heads are structurally critical and which are redundant, we can tell
   the student what to preserve.
 - **Mixture-of-Experts support** (`ExpertMasker`), and additional plasticity axes
   beyond the three shipped today.
 
-#### Training harness — the control gate
+#### Training harness: the control gate
 
 A long training run can destroy a model while every signal you are watching looks
 healthy. exp28 spent **196.6 GPU-hours** on three arms whose unmasked control arm
@@ -744,7 +744,7 @@ implemented yet.**
 **What it does.** Before training, measure the starting checkpoint on a cheap
 task-appropriate metric and keep it as the reference. After each epoch, measure
 the control arm again. If it has regressed by more than a threshold against that
-reference, abort loudly — and let the sibling arms of the same experiment abort
+reference, abort loudly, and let the sibling arms of the same experiment abort
 with it, since they are measuring against a control that no longer means
 anything.
 
@@ -759,7 +759,7 @@ anything.
 3. **The verdict is a file, and siblings poll it.** The control arm writes a
    pass/fail sentinel atomically; every arm re-reads it on a fixed step interval
    and raises on fail. This is what lets one job's finding stop the other
-   arms — they are separate SLURM jobs with no shared memory. Optionally it
+   arms: they are separate SLURM jobs with no shared memory. Optionally it
    `scancel`s the named siblings outright.
 4. **Compare within a measurement job, never across.** exp28b's probe reads
    41.04–48.60% on the *same untrained checkpoint* in three different jobs
@@ -789,12 +789,12 @@ gate.check(model, epoch=1)   # control arm: measure, write sentinel, raise on fa
 gate.poll()                  # every arm, inside the step loop: raise if failed
 ```
 
-**Cost and benefit.** One probe per epoch per run — ~10 GPU-hours against the
+**Cost and benefit.** One probe per epoch per run: ~10 GPU-hours against the
 196.6 exp28 spent, i.e. about 5%. It belongs next to the existing "fail loudly on
 a non-finite loss" rule, one level up: a diverged loss is caught in seconds, a
 quietly collapsing control arm currently is not caught at all.
 
-#### The v0.7.0 release gate — run, and five of six bands reproduced
+#### The v0.7.0 release gate: run, and five of six bands reproduced
 
 **No v0.7.0 tag until the shipped pipeline reproduces the published figures.**
 Every accuracy on this page and in the README was produced by
@@ -848,7 +848,7 @@ could see and all of which was documented as correct:
 reproduces on its mean (21.996 against an archived 22.013) and on its matched
 pruning cost (+6.73 against +6.75); what misses is two of three per-seed
 windows, one low and one high. Those windows had been widened by a tolerance
-of 0.10 perplexity that was **declared, not measured** — no decoder cell in
+of 0.10 perplexity that was **declared, not measured**, no decoder cell in
 the campaign had ever been re-run at a fixed seed, where the vision bands
 could use an observed floor of 0.040-0.170pp over four control pairs. So the
 original script was re-run unchanged at the failing seed. Its one-shot
@@ -870,17 +870,17 @@ while looking like rigour.
 
 ## Planned
 
-### v0.8.0 — Edge deployment exports
+### v0.8.0: Edge deployment exports
 
 Making compressed models deployable on real edge hardware without requiring
 sal-torch on the target device.
 
-- **TensorRT export** (`sal.export.to_tensorrt()`) — for NVIDIA Jetson
+- **TensorRT export** (`sal.export.to_tensorrt()`), for NVIDIA Jetson
   (Orin NX, AGX Orin, Thor): a `.engine` file that runs natively on the Jetson's
   GPU.
-- **OpenVINO export** (`sal.export.to_openvino()`) — for Intel edge hardware
+- **OpenVINO export** (`sal.export.to_openvino()`), for Intel edge hardware
   (Movidius, Core Ultra NPU). Same principle: a deploy-ready artifact.
-- **`inference_benchmark()`** on `CompressionPipeline` — latency and throughput
+- **`inference_benchmark()`** on `CompressionPipeline`: latency and throughput
   on the target runtime (PyTorch, ONNX Runtime, TensorRT, OpenVINO) at every
   compression stage, **reported per batch size**, since v0.6.x showed the
   batch-1 and batch-32 pictures are entirely different.
@@ -985,26 +985,26 @@ sal-torch on the target device.
     explicitly, and document the measured rate per scale either way. A
     default that is wrong at one scale and silent at every scale is worse
     than no default.
-- **Batch optimization** — resolve the padding overhead identified in v0.4.0
+- **Batch optimization**: resolve the padding overhead identified in v0.4.0
   (batched inference slower than single-sample on short texts). Fixed shapes +
   dynamic batching + sequence bucketing.
 
-### sal-torch-pro — the commercial extension
+### sal-torch-pro: the commercial extension
 
 **Already measured and shipping:**
 
-- **FFN neuron pruning** (`sal_pro.mlp`) — **validated on ImageNet-1k**, three
+- **FFN neuron pruning** (`sal_pro.mlp`): **validated on ImageNet-1k**, three
   seeds, full validation split (exp18, exp26; 97.2 GPU-hours). This is the
   component that carries the compression: 25% of neurons costs 0.63pp against
   3.17pp for 50% of heads at comparable size. **Speedups, with the two sources
   separated**: slicing alone at batch 32 is **1.15× / 1.19× / 1.36×** at
   25 / 33 / 50% of neurons (exp26, ImageNet-1k, MI250X eager). Adding
   `torch.compile --max-autotune` on top reaches 1.28× / 1.33× / 1.50×
-  (exp16, ImageNet-100) — **those are pruning × compiler, not pruning**, and
+  (exp16, ImageNet-100): **those are pruning × compiler, not pruning**, and
   an earlier revision of this roadmap quoted them as if the pruning had earned
   them. The dense model compiles to 1.12× on its own, which is the reference
   any pruning speedup has to be read against.
-- **`torch.compile` and ONNX export** (`sal_pro.deploy`) — **ONNX export
+- **`torch.compile` and ONNX export** (`sal_pro.deploy`): **ONNX export
   validated** (exp22), compiled inference benchmarked (exp16). The compiled dense
   model is 1.12× at batch 32, which is the reference any pruning speedup has to
   be read against.
@@ -1012,16 +1012,16 @@ sal-torch on the target device.
 
 **Planned:**
 
-- **`edit_impact_bound()`** — given a proposed weight edit, bound how far it can
+- **`edit_impact_bound()`**: given a proposed weight edit, bound how far it can
   move the model's behaviour before the edit is applied. Intended as the
   pre-flight check for compression and patching decisions.
-- **`compare_weights()`** — a structural diff between two checkpoints, reporting
+- **`compare_weights()`**: a structural diff between two checkpoints, reporting
   what changed where rather than a scalar distance. The natural companion to
   `DriftMonitor`, which measures the same thing over a training run.
-- **`DeployPipeline`** — scan → route → compress → recover → optimize → export →
+- **`DeployPipeline`**: scan → route → compress → recover → optimize → export →
   benchmark. The customer provides a model ID and a target device; the pipeline
   produces a `.onnx`, `.engine`, or `.xml` file with a benchmark report.
-- **`FleetMonitor`** — track which compressed model version is deployed on which
+- **`FleetMonitor`**: track which compressed model version is deployed on which
   device, with structural verification of the compressed artifact.
 - **Pro-only features**, license-gated: `DeployPipeline`,
   `FleetMonitor`, multi-target export, batch optimization.
@@ -1029,8 +1029,8 @@ sal-torch on the target device.
 Scope note: `edit_impact_bound()` and `compare_weights()` are named here as
 deliverables; **their precise semantics are deliberately left unfixed** until a
 real use case asks for them. Both are shaped by what the caller needs to decide
-— what counts as "behaviour", which bound is useful, what granularity a diff
-should report — and specifying that in the abstract tends to produce an API that
+ (what counts as "behaviour", which bound is useful, what granularity a diff
+should report), and specifying that in the abstract tends to produce an API that
 fits nobody. They move from planned to specified when a concrete request arrives.
 
 ### v1.0.0 — Stable and production-ready

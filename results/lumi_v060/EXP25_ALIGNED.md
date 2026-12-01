@@ -1,4 +1,4 @@
-# exp25 — the 1a checkpoints scored on SAL's own head set
+# exp25: the 1a checkpoints scored on SAL's own head set
 
 `experiments/exp25_aligned_eval.py`. Gate `23486722` (5:29), jobs `23486725`,
 `23486726`, `23486727`, all `COMPLETED 0:0` in ~13 min each. **1.1 GPU-hours,
@@ -11,7 +11,7 @@ deterministic architecture, so there are no draws and no within-seed spread.
 ## Why this measurement was missing
 
 1a scores its pruned cells as the mean over **20 random head selections**. That
-is the right protocol for a model that was not trained for any particular set —
+is the right protocol for a model that was not trained for any particular set,
 and it is the wrong one for SAL, which trained for exactly one. SAL spent
 thousands of steps with a specific 72 of 144 heads masked; 1a then evaluated it
 on 20 sets, none of them that one. exp24 ran into the consequence by accident:
@@ -22,7 +22,7 @@ This measures it directly, with the control the claim requires: **the same 72
 heads removed from 1a's baseline checkpoint**, which saw identical data,
 optimiser and schedule with no masking.
 
-## Results — three seeds, full validation split
+## Results: three seeds, full validation split
 
 | row | checkpoint | s42 | s123 | s456 | **mean** | mean INT4 |
 |---|---|---|---|---|---|---|
@@ -58,7 +58,7 @@ Put the new numbers beside 1a's random-draw columns:
 Read the baseline row first, because it is the one that settles the question.
 **For a model that did not train for it, SAL's set is worth exactly what a random
 set is worth: 20.33 against 20.38, a difference of 0.05pp.** The set is not
-intrinsically a good set of heads to remove — it is not a magnitude ranking, not
+intrinsically a good set of heads to remove: it is not a magnitude ranking, not
 a fragility ranking, not anything that transfers. It was drawn at random.
 
 And SAL on that same set scores 76.51 against 34.52 on sets it never saw. So
@@ -74,7 +74,7 @@ measurement of whether the accumulation mechanism does anything, and this one is
 
 ## 2. SAL's "clean accuracy cost" is an artefact of scoring the wrong architecture
 
-SAL's dense accuracy is 66.90% against the baseline's 80.44% — a 13.54pp cost,
+SAL's dense accuracy is 66.90% against the baseline's 80.44%: a 13.54pp cost,
 and the reason `CLAUDE.md` carries a "costs 0.3–1.5pp of clean accuracy" claim
 that this setting does not support. But the dense architecture is **not what SAL
 produces**. Remove the heads it trained without and it reads 76.51%, which is
@@ -100,13 +100,13 @@ At P50 + INT4, the number the paper turns on:
 | SAL → aligned + recovery (exp24) | 75.66 | 1 fine-tuned-for set | yes, 5 epochs |
 
 SAL on its own set is **+0.66pp over DropHead** and **−1.11pp under magnitude +
-recovery** — and unlike the latter it needs no fine-tuning pass after pruning.
+recovery**, and unlike the latter it needs no fine-tuning pass after pruning.
 That is a defensible position, with two conditions attached that are not small:
 
 - The deployment head set must be **fixed at training time**. SAL cannot be
   pruned anywhere else: 34.52% on an unseen set is the same model.
-- The ratio must be known too. At P33 — a subset of SAL's own set, so an
-  architecture it never trained for — it reads 72.76%, below the 78.85% that
+- The ratio must be known too. At P33 (a subset of SAL's own set, so an
+  architecture it never trained for), it reads 72.76%, below the 78.85% that
   magnitude + recovery gives.
 
 DropHead buys 73.29% on *any* set at ±0.71 and keeps 77.54% dense. For a product
@@ -117,7 +117,7 @@ offer is different and narrower: one known architecture, no recovery pass, 76.5%
 
 `p33_subsets_identical: false` on all three seeds. The P33 row is the
 lowest-magnitude 48 of SAL's 72 heads, and the magnitudes are read off whichever
-checkpoint is being sliced, so the SAL and baseline subsets differ — by **1 head
+checkpoint is being sliced, so the SAL and baseline subsets differ, by **1 head
 of 48** on seed 42 and **2 of 48** on seeds 123 and 456. The P33 comparison is
 therefore not strictly the same architecture, though it is within one or two
 heads of it and the gap it reports is 22.85pp.
@@ -132,7 +132,7 @@ there the quota equals SAL's set and `aligned_is_subset` is `false`.
 - Inference only, one deterministic architecture per row, so there is no spread
   within a seed to quote. The three-seed columns are the only variability.
 - The accuracy column is scored under **float16 autocast** (training and recovery run under bfloat16); it is the path 1a and exp24 score
-  under — not true FP32. It is comparable with those experiments, not with an
+  under, not true FP32. It is comparable with those experiments, not with an
   FP32 reference.
 - INT4 is the simulated per-channel round-trip, `quantize_weights(model, 4)`,
   not bitsandbytes NF4.

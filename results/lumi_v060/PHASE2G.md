@@ -1,4 +1,4 @@
-# exp15 — on I-JEPA, part of SAL's advantage is selection, and the rest reproduces
+# exp15, on I-JEPA, part of SAL's advantage is selection, and the rest reproduces
 
 `PHASE2F.md` established on ViT-B/16 that SAL's advantage on its own trained head
 set is **adaptation, not selection**: a standard fine-tune scored on that same set
@@ -34,7 +34,7 @@ transformers 4.47.1. 3.2 h per seed, ~9.6 GPU-h total.
 | 456 | **sal** | 84.20% | **65.80%** | 57.37% | **+8.43** | **65.80%** | 63.99% | 83.44% | **63.04%** | 57.36% |
 | 456 | drophead | 81.84% | 63.36% | 58.22% | +5.14 | 63.40% | 63.25% | 82.40% | 60.76% | 58.35% |
 
-Sliced model: **630.8M → 525.8M parameters, 16.63% smaller** — the same fraction
+Sliced model: **630.8M → 525.8M parameters, 16.63% smaller**, the same fraction
 as on ViT-B/16, as expected, since it is set by the head quota and not by depth.
 
 ## Paired comparisons (mean over 3 seeds, 95% CI, sign count)
@@ -46,9 +46,9 @@ as on ViT-B/16, as expected, since it is set by the head quota and not by depth.
 | sal: aligned vs random | +7.14pp, CI [+1.95, +12.33], 3/3 |
 | **SAL vs control, identical (aligned) set** | **+3.04pp**, CI [+1.25, +4.83], 3/3 |
 | **SAL vs DropHead, identical (aligned) set** | **+2.55pp**, CI [+2.24, +2.85], 3/3 |
-| DropHead vs control, identical (aligned) set | +0.49pp, CI [−1.03, +2.01], 2/3 — **not established** |
-| the same **with INT4** — SAL vs DropHead, aligned | **+2.61pp**, CI [+1.89, +3.33], 3/3 |
-| the same — SAL vs control, aligned | **+3.13pp**, CI [+1.54, +4.73], 3/3 |
+| DropHead vs control, identical (aligned) set | +0.49pp, CI [−1.03, +2.01], 2/3, **not established** |
+| the same **with INT4**: SAL vs DropHead, aligned | **+2.61pp**, CI [+1.89, +3.33], 3/3 |
+| the same: SAL vs control, aligned | **+3.13pp**, CI [+1.54, +4.73], 3/3 |
 | sliced SAL-aligned vs sliced DropHead-random | +4.69pp, CI [−1.69, +11.06], 3/3 |
 | clean accuracy: SAL vs control | +0.15pp, CI [−0.44, +0.73], 2/3 |
 | clean accuracy: DropHead vs control | −1.08pp, CI [−3.15, +0.99], 0/3 |
@@ -69,7 +69,7 @@ less load-bearing.
 The honest caveat on strength: at 3 seeds the t-multiplier is 4.303, so the
 control's interval is [−0.10, +10.44] and **just** spans zero. The sign is
 consistent 3/3 and the point estimate is large, but this is **not established at
-3 seeds** — it is a strong signal that needs 10 to be a claim. The random draws
+3 seeds**: it is a strong signal that needs 10 to be a claim. The random draws
 themselves have sd 6.3–9.3pp across 10 draws (SE ≈ 2.3pp per seed), which is the
 dominant noise term here, exactly as `PHASE2A.md` found.
 
@@ -84,7 +84,7 @@ here separates them.**
 
 Subtract the common component and SAL still gains **+3.04pp over the control on
 the identical set** (3/3) and **+2.55pp over DropHead on the identical set**
-(3/3, CI [+2.24, +2.85] — the tightest interval in the table, the three seeds
+(3/3, CI [+2.24, +2.85]: the tightest interval in the table, the three seeds
 falling within 0.24pp of each other).
 
 That same-set figure is the cleanest comparison in the design: no arm is handed a
@@ -95,25 +95,25 @@ selection term on I-JEPA that ViT-B/16 does not have.
 
 So the right statement is no longer "adaptation, not selection" as a general
 claim, but: **adaptation on both architectures, plus a selection component on
-I-JEPA.** The product consequence is mild and in SAL's favour — the deployable
+I-JEPA.** The product consequence is mild and in SAL's favour: the deployable
 number (SAL on its own set against the alternatives) is *larger* here, not
 smaller. What weakens is the *mechanistic* story, not the benefit.
 
-## 3. Under INT4, SAL's edge is established here — unlike on ViT-B/16.
+## 3. Under INT4, SAL's edge is established here: unlike on ViT-B/16.
 
 `PHASE2F.md` recorded the honest limit that SAL's edge over DropHead vanished
 once INT4 was stacked on top (+0.49pp, CI [−0.39, +1.37], 6/10). On I-JEPA it
 survives: **+2.61pp**, CI [+1.89, +3.33], 3/3, and +3.13pp over the control.
 
 INT4 costs the same ~2.9pp on both arms (−2.88pp on SAL-aligned, −2.97pp on
-control-aligned, 0/3 both), so it is not differentially damaging — it simply does
+control-aligned, 0/3 both), so it is not differentially damaging: it simply does
 not erase a 2.6pp gap the way it erased a 1.4pp one. This does **not** overturn
 the ViT-B/16 non-result; the two measure different models and both stand.
 
 ## 4. DropHead is not the strong general method here.
 
 On ViT-B/16 DropHead was the headline (+49.77pp over a standard fine-tune at
-P50+I4) because the *baseline there collapsed* — 31.56% aligned against a 93.77%
+P50+I4) because the *baseline there collapsed*: 31.56% aligned against a 93.77%
 clean. On I-JEPA nothing collapses: the control keeps 61–69% of an 83% clean
 score under half its heads removed, a drop of ~18.9pp rather than ~62pp.
 
@@ -121,7 +121,7 @@ In that regime DropHead buys almost nothing: **+0.49pp over the control on the
 identical set, 2/3, interval spanning zero**, while costing **−1.08pp of clean
 accuracy** (0/3). SAL costs no clean accuracy (+0.15pp, CI [−0.44, +0.73]) and
 gains 3.04pp. **On I-JEPA, SAL dominates DropHead on every cell measured.** The
-v0.6.0 recommendation table — DropHead when the head set is out of your hands — is
+v0.6.0 recommendation table (DropHead when the head set is out of your hands) is
 built on the ViT-B/16 collapse regime and should not be read as architecture-free.
 
 ## 5. Slicing is exact on ViT-H/14 too.

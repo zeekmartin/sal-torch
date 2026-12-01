@@ -1,10 +1,10 @@
-# exp28 — I-JEPA ViT-H/14 on ImageNet-1k: a recipe failure, not a SAL result
+# exp28, I-JEPA ViT-H/14 on ImageNet-1k: a recipe failure, not a SAL result
 
-> # ⚠ INVALID — DO NOT QUOTE AS A METHOD RESULT
+> # ⚠ INVALID: DO NOT QUOTE AS A METHOD RESULT
 >
 > **Why:** the training objective computed its target from the **same live
-> weights it was training**, which has no fixed point. Every arm — *including
-> the unperturbed control* — lost most of its representation quality on all
+> weights it was training**, which has no fixed point. Every arm, *including
+> the unperturbed control*: lost most of its representation quality on all
 > three seeds, while the losses fell the whole way. With a broken control the
 > run measures nothing about SAL or DropHead.
 >
@@ -13,13 +13,13 @@
 > control arm holds on 3/3 seeds. Read exp28b for the method comparison.
 >
 > This document is kept for the diagnosis, the GPU-hour accounting and the two
-> numbers it corrects — not for its accuracy figures.
+> numbers it corrects, not for its accuracy figures.
 
 `experiments/exp28_jepa_1b.py`, `.venv-tf47` (transformers 4.47.1), torch
 2.5.1+rocm6.2, one MI250X GCD per job.
 
 **Read this before quoting any number from `results/jepa1b*`.** Every arm in this
-experiment — including the unperturbed control — lost most of its representation
+experiment (including the unperturbed control) lost most of its representation
 quality during two epochs of continued pretraining, on all three seeds. The
 control being broken is what makes the experiment uninterpretable as a test of
 SAL or DropHead. Nothing here says either method is good or bad; it says the
@@ -35,8 +35,8 @@ objective taking its target from the live weights, not from the data, the scale
 or the masking.
 
 **For the method comparison, read exp28b, not this document.** With a sound
-control it finds DropHead ahead of SAL on every cell and every seed — including
-SAL's own trained-for head set (+0.67pp, 3/3) — and SAL 12.35pp behind the
+control it finds DropHead ahead of SAL on every cell and every seed, including
+SAL's own trained-for head set (+0.67pp, 3/3), and SAL 12.35pp behind the
 control on the dense row.
 
 ## Protocol
@@ -46,9 +46,9 @@ heads, patch 14 → 256 patches per 224×224 image.
 
 **ImageNet-1k (resized 256px, `evanarlian/imagenet_1k_resized_256`)**,
 1 281 167 train / 50 000 val, 1000 classes. Two epochs of continued I-JEPA
-pretraining — a `no_grad` target forward, a gradient-carrying forward on
+pretraining: a `no_grad` target forward, a gradient-carrying forward on
 patch-masked pixels (`PATCH_MASK_RATIO = 0.40`), MSE loss, `clip_grad_norm_`,
-AdamW — from `scripts/run_jepa_sal.py:make_step`, i.e. the same step the v0.5.1
+AdamW, from `scripts/run_jepa_sal.py:make_step`, i.e. the same step the v0.5.1
 I-JEPA results used. **The target forward uses the same live weights that are
 being trained**; there is no separate target encoder and no EMA. LR 1e-5, no
 warmup, no scheduler. Batch 64, chosen from `PROBE_1B_VRAM.md` (32.3 GB peak,
@@ -66,8 +66,8 @@ in masking:
 Three training seeds (42, 123, 456), **all three now scored**. Accuracy is
 `sal.evaluation.linear_probe` on **frozen features**: I-JEPA is self-supervised
 and has no 1000-class head, so this is **not** ImageNet top-1 and is not
-comparable with exp23–27. The probe is fitted on 5000 images for 1000 classes —
-5 images per class — and validated on 2500.
+comparable with exp23–27. The probe is fitted on 5000 images for 1000 classes:
+5 images per class, and validated on 2500.
 
 Jobs, all `COMPLETED 0:0` unless stated:
 
@@ -84,11 +84,11 @@ Gates and probes: `23500572` (1:22:53), `23499252` VRAM probe (4:31),
 
 **Cost: 155.5 GPU-hours of training** (the sum of the nine arms' recorded
 `train_seconds`), **35.0 GPU-hours of evaluation** and **~5.3 GPU-hours** of
-gates and probes — **~196 GPU-hours in all**. The brief for this document
+gates and probes, **~196 GPU-hours in all**. The brief for this document
 estimated ~70 + ~47; the measured figure is 2.4x that, because each arm is a
 15–20 hour job and there are nine of them.
 
-## Result — three seeds
+## Result: three seeds
 
 Linear probe on frozen features, 2500 validation images, 1000 classes. Chance is
 0.1%. Each seed's `original` row is measured **inside that seed's own eval job,
@@ -96,10 +96,10 @@ on that seed's own probe split**, so the last column is a within-seed comparison
 
 | arm | s42 | s123 | s456 | **mean** | sd | vs own `original` |
 |---|---|---|---|---|---|---|
-| **`original`** — pretrained, no training | 48.60 | 48.56 | 41.04 | **46.07** | 4.35 | — |
-| **`baseline`** — 2 epochs, no masking | 16.64 | 15.68 | 13.64 | **15.32** | 1.53 | −31.96 / −32.88 / −27.40 |
-| **`drophead`** — 2 epochs, resampled | 3.04 | 3.44 | 3.12 | **3.20** | 0.21 | −45.56 / −45.12 / −37.92 |
-| **`sal`** — 2 epochs, accumulate-and-hold | 2.32 | 3.44 | 2.32 | **2.69** | 0.65 | −46.28 / −45.12 / −38.72 |
+| **`original`**: pretrained, no training | 48.60 | 48.56 | 41.04 | **46.07** | 4.35 | — |
+| **`baseline`**: 2 epochs, no masking | 16.64 | 15.68 | 13.64 | **15.32** | 1.53 | −31.96 / −32.88 / −27.40 |
+| **`drophead`**: 2 epochs, resampled | 3.04 | 3.44 | 3.12 | **3.20** | 0.21 | −45.56 / −45.12 / −37.92 |
+| **`sal`**: 2 epochs, accumulate-and-hold | 2.32 | 3.44 | 2.32 | **2.69** | 0.65 | −46.28 / −45.12 / −38.72 |
 
 INT4 on the same cells: `original` 42.41 ± 4.13, `baseline` 14.80, `drophead`
 3.12, `sal` 2.56. Quantisation costs nothing measurable once the representation
@@ -146,11 +146,11 @@ representation being learned. A loss of 0.031 is not a better model.
 
 Two things the three-seed data corrects, which matter for honesty:
 
-- **The loss does not order the arms — and at n=3 it does not even order them
+- **The loss does not order the arms, and at n=3 it does not even order them
   the wrong way.** On seed 42 alone SAL had the lowest final loss (0.0137) and
   the worst probe, which invited a "lower loss ⇒ more collapse" reading. Across
-  three seeds SAL's epoch-2 loss is 0.0137 / 0.0767 / 0.0531 — mean 0.0478,
-  **above** the baseline's 0.0312 — while the baseline has both the **lowest**
+  three seeds SAL's epoch-2 loss is 0.0137 / 0.0767 / 0.0531: mean 0.0478,
+  **above** the baseline's 0.0312, while the baseline has both the **lowest**
   loss and the **best** features. That reading is withdrawn. The only statement
   the data supports is that **loss progress on this objective is decoupled from
   representation quality**, in either direction.
@@ -170,7 +170,7 @@ The arms order by how much structural damage they carry while the encoder tracks
 a target computed from itself: 256 heads permanently off (sal) < 256 heads off
 but resampled (drophead) < nothing off (baseline). Under a recipe that is already
 collapsing, more perturbation collapses further. That is the expected interaction
-and it says nothing about either method's value on a recipe that works — which is
+and it says nothing about either method's value on a recipe that works, which is
 what exp27 and exp25 measure, on ViT-B/16, with a control that holds.
 
 ### 3. The probe did not manufacture the collapse, but it is not as stable as the n=1 version of this document claimed
@@ -188,7 +188,7 @@ This was the first thing checked, because a 48 → 2% reading on a
 **Correction.** The n=1 version cited that ±0.58pp as the probe's stability. It is
 not: it is the spread over which *disjoint block of one fixed shuffle* the probe
 is fitted on. The three eval jobs use three different data shuffles, and across
-them the same untrained checkpoint reads **41.04–48.60% — a 7.56pp spread, 13x
+them the same untrained checkpoint reads **41.04–48.60%: a 7.56pp spread, 13x
 the noise-probe estimate**. The probe is therefore **not** a ±0.6pp instrument in
 absolute terms, and no cross-seed difference smaller than ~8pp should be read off
 it. The INT4 column of that row behaves the same way (39.40 / 47.12 / 40.72).
@@ -216,8 +216,8 @@ against which the masked arms mean anything. The findings that survive are:
 
 1. **The v0.5.1 I-JEPA step does not survive two full ImageNet-1k epochs**, and
    the reason is structural rather than hyperparametric: `make_step` computes its
-   target from the weights it is training. exp28b changed exactly that — a frozen
-   target encoder, plus LR 5e-6 with warmup and cosine decay — and its control arm
+   target from the weights it is training. exp28b changed exactly that (a frozen
+   target encoder, plus LR 5e-6 with warmup and cosine decay), and its control arm
    holds over two full epochs of the same data on 3/3 seeds. That is the
    controlled comparison this document could not make, and exp28b makes it.
 2. **The measurement chain is sound, with one caveat now quantified.** Slicing
@@ -228,7 +228,7 @@ against which the masked arms mean anything. The findings that survive are:
    seconds and passed; the gate ran in 1:22:53 and passed; neither can see a
    representational collapse that takes 16 hours of real training to produce.
    **A cheap probe of the control checkpoint after one epoch would have caught
-   this before 196 GPU-hours were spent** — the same lesson as `CLAUDE.md`'s
+   this before 196 GPU-hours were spent**, the same lesson as `CLAUDE.md`'s
    "fail loudly on a non-finite loss", one level up: fail loudly when the
    *control* arm regresses against its own starting point. exp28b implements it
    as a sentinel file the sibling arms poll.
@@ -241,7 +241,7 @@ supports nor contradicts them.
 # Caveats
 
 - **The accuracy column is a linear probe on frozen features, fitted on 5000
-  images for 1000 classes** — 5 per class. It is not ImageNet top-1 and is not
+  images for 1000 classes**: 5 per class. It is not ImageNet top-1 and is not
   comparable with exp23–27, which are supervised top-1 on 50 000 images.
   Validation here is 2500 images.
 - **The probe's absolute level moves with the data shuffle** (41.04–48.60% on the

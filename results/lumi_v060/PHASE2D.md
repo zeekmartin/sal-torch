@@ -1,4 +1,4 @@
-# exp12 — aligned pruning rescues accumulation, with one condition
+# exp12: aligned pruning rescues accumulation, with one condition
 
 Track C concluded that plain DropHead beats SAL by ~30pp and that accumulation
 is "not the mechanism, it is a liability" (`PHASE2C.md`). It also flagged the one
@@ -47,7 +47,7 @@ and it is the control no previous run had. If SAL's pruned set were merely a set
 of unimportant heads, an *untrained* model would also lose little from it. It
 does not: baseline on the aligned set is statistically indistinguishable from
 baseline on a random set (CI spans zero at both ratios, and the point estimate is
-*negative* at 0.3). The set is not special in itself — the trained model's
+*negative* at 0.3). The set is not special in itself: the trained model's
 relationship to it is.
 
 **3. DropHead is uniformly robust, and SAL's specialisation narrowly beats it.**
@@ -64,14 +64,14 @@ The honest statement is now **conditional**, and the condition is not currently
 satisfiable:
 
 > SAL's accumulate-and-hold schedule produces a model that is *specialised* to
-> one head set. On that set it is the best option measured — +2.1pp over
+> one head set. On that set it is the best option measured: +2.1pp over
 > DropHead. On any other set of the same size it is far worse than DropHead
 > (52.9% against 81.8%). DropHead buys general robustness; SAL buys a higher
 > peak at one point.
 
 **The catch: SAL's set cannot be sliced.** `HeadMasker` draws heads from the
-whole model, so the set is not uniform per layer — measured
-`[8,4,5,7,3,7,4,7,5,8,7,7]` at mask_ratio 0.5 — while `slice_heads()` requires
+whole model, so the set is not uniform per layer, measured
+`[8,4,5,7,3,7,4,7,5,8,7,7]` at mask_ratio 0.5, while `slice_heads()` requires
 the same count in every layer, because architectures store a single head count.
 So SAL's +2.1pp is reachable today only by *masking*, which keeps every weight
 and every matmul: **the accuracy win cannot presently become a size or speed
@@ -80,14 +80,14 @@ win.** DropHead has no such problem, since any uniform set serves it equally.
 That makes the fix concrete and small: **make `HeadMasker` draw uniformly per
 layer.** Then the set SAL trains for is exactly a `slice_heads()` argument, and
 +2.1pp at 50% pruning becomes deployable. Whether uniform drawing costs any of
-the adaptation is an open question — it constrains the draw, so it might.
+the adaptation is an open question: it constrains the draw, so it might.
 
 ## Corrections to PHASE2C
 
-- "There is no axis in this table on which SAL wins" — **wrong** as a general
+- "There is no axis in this table on which SAL wins": **wrong** as a general
   statement. It was true of that table, which scored SAL only on random sets.
   On its own set SAL wins both against its random-set self and against DropHead.
-- "Accumulation is not the mechanism, it is a liability" — **withdrawn.**
+- "Accumulation is not the mechanism, it is a liability": **withdrawn.**
   Accumulation produces a real, large, seed-stable adaptation. It is a liability
   only when the deployed set is not the trained set.
 - The +49.5pp DropHead-over-baseline figure stands, as does DropHead's lower
@@ -99,7 +99,7 @@ the adaptation is an open question — it constrains the draw, so it might.
 1. **Make `HeadMasker` prune uniformly per layer** and re-run exp12. This is the
    gating experiment for whether SAL's advantage is deployable at all.
 2. **Ship DropHead as the default** for users who cannot control which heads get
-   removed — the README's documented workflow. It is better there by ~30pp.
+   removed: the README's documented workflow. It is better there by ~30pp.
 3. **Keep accumulation as the recommended path for a known deployment target**,
    and document that the pruned set must be saved and reused. `pruned_heads()`
    now exists for exactly this; without it the advantage is unrecoverable.

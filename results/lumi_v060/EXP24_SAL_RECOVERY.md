@@ -1,4 +1,4 @@
-# exp24 — does SAL pre-condition recovery fine-tuning?
+# exp24: does SAL pre-condition recovery fine-tuning?
 
 The PRIORITY 0 experiment. `experiments/exp24_sal_recovery.py`, nine SLURM jobs
 `23451916`-`23451927`, all `COMPLETED 0:0`, 117.6 GPU-hours. Gate `23451579`
@@ -7,7 +7,7 @@ The PRIORITY 0 experiment. `experiments/exp24_sal_recovery.py`, nine SLURM jobs
 ViT-B/16, **ImageNet-1k (resized 256px, evanarlian/imagenet_1k_resized_256)**,
 1 281 167 train / 50 000 val, 1000 classes. Three seeds (42, 123, 456), 5 epochs
 of recovery fine-tuning with the *same* `make_optimizer` / `make_step` the SAL
-arms use — AdamW, 10x LR on the classifier, linear warmup then cosine decay,
+arms use: AdamW, 10x LR on the classifier, linear warmup then cosine decay,
 bfloat16 autocast, grad clip 1.0. Same memmap cache, same 50k validation.
 
 ## The four arms
@@ -31,10 +31,10 @@ docstring and in each JSON's `caveats` block:
   where the quota matches SAL's set exactly. `aligned_heads()` raises rather than
   pad the set with heads SAL was never trained without.
 - **DropHead has no aligned set.** `pruned_heads` is `None` for the
-  non-accumulating arm by design — it resamples every step and never settles on
+  non-accumulating arm by design: it resamples every step and never settles on
   a set. Arm 4 therefore exists only in its magnitude variant.
 
-## Results — mean of three seeds
+## Results: mean of three seeds
 
 | arm | P33 | P33+INT4 | P50 | **P50+INT4** |
 |---|---|---|---|---|
@@ -74,8 +74,8 @@ checkpoint's own unpruned accuracy.
 
 ## 1. SAL's pre-conditioning contributes nothing. The decomposition is clean.
 
-The design isolates the two things SAL could be contributing — what it taught
-the weights, and which heads it picked — because arms 2 and 3 share the same
+The design isolates the two things SAL could be contributing (what it taught
+the weights, and which heads it picked), because arms 2 and 3 share the same
 checkpoints and differ only in the set removed:
 
 | comparison | what it isolates | P50 | P50+INT4 |
@@ -93,12 +93,12 @@ DropHead's weights do the same nothing (+0.07), which matters: it means this is
 not a statement about SAL specifically but about recovery fine-tuning. **Recovery
 is a destination, not a continuation.**
 
-## 2. Recovery is indifferent to where it starts — to a degree that is the result
+## 2. Recovery is indifferent to where it starts, to a degree that is the result
 
 The three SAL checkpoints are not close to each other. At P50 their post-slice
 accuracies are **27.83 / 21.29 / 13.35%**, and their dense accuracies span
 9.92pp (71.53 / 67.57 / 61.61). After five epochs they land at **77.14 / 77.12 /
-77.18%** — a 0.06pp spread, and within 0.12pp of a baseline that started from
+77.18%**: a 0.06pp spread, and within 0.12pp of a baseline that started from
 78.44% dense.
 
 Seed 456 is the demonstration: the worst checkpoint of the three, +63.84pp
@@ -114,7 +114,7 @@ The `pre P50` column for arm 2 is the surprise of the experiment: **76.59 /
 the 72 heads SAL trained itself to live without is worth **+5.1 / +8.4 /
 +15.4pp** over keeping them.
 
-So SAL's depressed clean accuracy is not a generic training cost — it is
+So SAL's depressed clean accuracy is not a generic training cost: it is
 specifically the cost of carrying heads it has learned to route around, which
 are then actively harmful while present. It also reframes the 1a table: SAL's
 P50 column there (34.52 ± 9.49) is the mean over 20 *random* sets; on its own
@@ -131,7 +131,7 @@ at a price, with no gain over simply pruning and repairing.
 +0.51pp at P50 and +0.60pp at P50+INT4, on 3/3 seeds, every per-seed difference
 positive (+0.28 / +0.44 / +1.08). Not noise. But against it:
 
-- It is **absent at P33** — −0.17 and −0.30, so the sign flips with the ratio.
+- It is **absent at P33**: −0.17 and −0.30, so the sign flips with the ratio.
   That matches the scope note already in CLAUDE.md, and it means the gain is
   not a property of the method but of the 50% operating point.
 - The 33% row is a *subset* of the aligned set, i.e. an architecture SAL never
@@ -169,9 +169,9 @@ framing of progressive accumulating head removal as the causal mechanism.
   brief instructed. It is the only arm whose numbers predate this experiment.
 - exp23's draw seeds are fixed at `9000 + s`, so its `random` / `magnitude` /
   `magnitude_global` rows are byte-identical across the three seeds. **"3 seeds"
-  applies only to the recovery arm** — which is the arm used here, so arm 1 does
+  applies only to the recovery arm**, which is the arm used here, so arm 1 does
   replicate independently.
 - The INT4 path is the simulated per-channel round-trip, `quantize_weights(model, 4)`,
   not bitsandbytes NF4.
 - One setting only: ViT-B/16 on ImageNet-1k. Nothing here measures the 70% ratio,
-  GPT-2 Medium, or CIFAR-10 — the two settings where SAL's 33% row is its best.
+  GPT-2 Medium, or CIFAR-10: the two settings where SAL's 33% row is its best.

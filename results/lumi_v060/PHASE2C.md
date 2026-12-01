@@ -1,12 +1,12 @@
-# Track C — the controls beat SAL, decisively
+# Track C: the controls beat SAL, decisively
 
 The question: is SAL's compression resilience actually SAL's? Two controls, both
 using the *same* masking mechanism (a real `sal.HeadMasker`, same pre-hook, same
 per-head slicing) with only `step()` changed:
 
-- **`drophead`** — classic stochastic head dropout. `mask_ratio` of heads masked
+- **`drophead`**: classic stochastic head dropout. `mask_ratio` of heads masked
   every step, **resampled every step**, on from step 0, never held.
-- **`nonaccum`** — SAL's exact schedule with accumulation removed. The pruned
+- **`nonaccum`**: SAL's exact schedule with accumulation removed. The pruned
   *count* follows the identical ramp over the identical window; only the
   identities are resampled each step, so no head stays dead.
 
@@ -50,14 +50,14 @@ Every seed, both ratios, confidence intervals nowhere near zero.
 And DropHead does it **more cheaply**: clean FP16 accuracy 93.72% against SAL's
 92.93% at mask_ratio 0.3 (baseline 93.80%). SAL pays almost a point of clean
 accuracy; DropHead pays less than a tenth of one. DropHead is also far more
-stable — 72.0–73.1% across seeds where SAL spans 34.7–51.2%.
+stable: 72.0–73.1% across seeds where SAL spans 34.7–51.2%.
 
 There is no axis in this table on which SAL wins.
 
 ## What this falsifies
 
 Cardinal rule 1 in `CLAUDE.md` states that pruned heads accumulating is "the
-causal mechanism — the model self-reorganizes to operate without the removed
+causal mechanism: the model self-reorganizes to operate without the removed
 heads". **The `nonaccum` arm removes only the accumulation and gains +17 to
 +22pp.** Accumulation is not the mechanism; it is a liability. Going further to
 plain per-step resampling adds another ~10pp on top.
@@ -66,7 +66,7 @@ So the defensible version of the project's claim is no longer "progressive
 structural damage builds resilience". It is:
 
 > **Training-time random head masking produces very large compression
-> resilience** — DropHead reaches 80.4% top-1 at 50% pruning + INT4 where a
+> resilience**: DropHead reaches 80.4% top-1 at 50% pruning + INT4 where a
 > standard fine-tune gets 30.9%, a **+49.5pp** gain at essentially no cost in
 > clean accuracy. **The right form is per-step resampling, not progressive
 > accumulation.**
@@ -92,7 +92,7 @@ defence left.
 
 This experiment is cheap (it reuses trained checkpoints) but needs a code
 change: neither `SALTrainer` nor the prototype records *which* heads were
-pruned — `masker_stats` keeps counts only. `HeadMasker` knows them internally.
+pruned, `masker_stats` keeps counts only. `HeadMasker` knows them internally.
 Until that is run, the honest statement is that **SAL loses badly in the
 deployment scenario the README actually documents** (SAL-train, then prune
 random heads), and that the aligned scenario is untested.

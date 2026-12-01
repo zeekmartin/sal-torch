@@ -1,4 +1,4 @@
-# v0.6.0 Phase 2 — exp04: SAL+QAT on ViT-B/16, five seeds on MI250X
+# v0.6.0 Phase 2, exp04: SAL+QAT on ViT-B/16, five seeds on MI250X
 
 ViT-B/16 (`google/vit-base-patch16-224`, 100-way head) on ImageNet-100,
 20,000 train / 5,000 val, 5 epochs, batch 64, `mask_ratio=0.3`, QAT at 4-bit
@@ -38,7 +38,7 @@ Mean difference **+0.99pp**. The platform is not a confound.
 The published claim is "+22.0pp mean over 3 seeds". Those three seeds were the
 three most favourable of the five. With 137 and 2024 added the mean falls to
 +16.1pp and the standard deviation (11.07) is two thirds of the mean. The sign
-is robust — SAL+QAT wins every seed — but **the magnitude is not a stable
+is robust (SAL+QAT wins every seed), but **the magnitude is not a stable
 quantity and should not be quoted as a single number.**
 
 Seed 2024 is worth looking at directly, because it is not merely a small
@@ -58,7 +58,7 @@ configuration it is supposed to help.
 ### Where the variance comes from
 
 It is not only the training seed. Absolute P50+I4 accuracy for the **SAL-only**
-arm spans 26.7% to 56.4% across seeds — a 30pp range on one fixed
+arm spans 26.7% to 56.4% across seeds: a 30pp range on one fixed
 configuration. The P50 regime is intrinsically high-variance: half the heads of
 a 12-layer model are removed, and each cell averages only **3** random head
 selections (`--prune-seeds 3`). Much of the spread in the delta is the baseline
@@ -69,7 +69,7 @@ only evaluation passes, no extra training, and it is the dominant noise term.
 
 ## The QAT increment holds up better
 
-Adding QAT on top of SAL, at P50+I4: +3.21, +2.25, +4.17, +5.31, **-1.68** pp —
+Adding QAT on top of SAL, at P50+I4: +3.21, +2.25, +4.17, +5.31, **-1.68** pp,
 mean **+2.65pp**, against the published +3.1pp from 3 seeds. Smaller and with
 one negative seed, but far more stable in relative terms than the headline
 number.
@@ -86,7 +86,7 @@ where SAL pays, and head pruning is.**
 - The "+22pp" figure in `CLAUDE.md` (and the same claim in sal-torch-pro's
   `CLAUDE.md`) is now a 3-seed subsample of a 5-seed result. It should be
   restated as **+16pp mean, sd 11, 5/5 seeds positive**, or better, reported as
-  a range with the per-seed table — which is what this file is for.
+  a range with the per-seed table, which is what this file is for.
 - Any further SAL+QAT experiment should raise `--prune-seeds` well above 3
   before adding training seeds; the head-selection average is the cheapest
   variance to buy down.

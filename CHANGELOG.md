@@ -271,7 +271,7 @@ fix and no ungated surface. Anything you find in `sal/sparsity.py` here is
 therefore ahead of what PyPI 0.7.1 installs.
 
 
-## [0.7.0] — 2026-11-21
+## [0.7.0]: 2026-11-21
 
 **The release that made the published numbers into product claims.** Until
 now every accuracy this project publishes came from the research scripts, not
@@ -480,15 +480,15 @@ smaller than that are noise, including differences this changelog quotes.
   and in two `probe()` routing branches, now describe the stage that exists.
   The wider figure audit of `sal/*.py` is v0.7.0 item 4 and is not done here.
 
-## [0.6.1] — 2026-11-01
+## [0.6.1]: 2026-11-01
 
 A documentation and routing release: no change to the mechanism, the defaults or
-any trained artifact. Everything here comes from two LUMI campaigns — a
-six-architecture routing sweep and an FFN-pruning grid — with the trail in
+any trained artifact. Everything here comes from two LUMI campaigns (a
+six-architecture routing sweep and an FFN-pruning grid), with the trail in
 `results/lumi_v060/PHASE2{G,H}.md`.
 
 ### Added
-- **`CompressionPipeline.probe()` and `ProbeSummary` — the router.** Two
+- **`CompressionPipeline.probe()` and `ProbeSummary`: the router.** Two
   evaluation sweeps and no training: it removes half the heads at random,
   uniformly per layer, measures what that costs, and returns one of
   `sal_aligned` / `drophead` / `skip_heads` with the measured evidence for each
@@ -522,18 +522,18 @@ six-architecture routing sweep and an FFN-pruning grid — with the trail in
   FI keeps its reporting, certification, `FIMonitor` and `classify_layers()`
   uses, which this result does not touch.
 - **The default recommendation is no longer "use DropHead".** It is "probe
-  first, then route" — see `When to use SAL`.
+  first, then route": see `When to use SAL`.
 
 Defaults are unchanged: `prune_fraction` stays `0.50` and `uniform_per_layer`
 stays `True`.
 
-## [0.6.0] — 2026-10-31
+## [0.6.0]: 2026-10-31
 
 Two shipped defaults change, and a second method joins SAL. Everything here was
 measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
 `results/lumi_v060/PHASE1.md` and `PHASE2{,A,B,C,D,E,F}.md`.
 
-### Changed — breaking
+### Changed: breaking
 - **`SALConfig.prune_fraction` is now `0.50`** (was `0.33`). The dose-response
   is monotone: sweeping the training ratio over {0.1 … 0.5}, the gain at 50%
   pruning + INT4 rises +6.2 → +9.0 → +12.7 → +16.6 → +20.8pp, and the best cells
@@ -542,7 +542,7 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
 - **`SALConfig.uniform_per_layer` is new and defaults to `True`.** Head selection
   now takes an equal quota from every layer instead of sampling the whole model.
   This is what makes the set of heads SAL trained without a valid
-  `slice_heads()` argument — previously it was not uniform per layer (measured
+  `slice_heads()` argument: previously it was not uniform per layer (measured
   `[8,4,5,7,3,7,4,7,5,8,7,7]`), so the accuracy SAL retained could only be had
   by masking, which removes no weight and no matmul. Selection stays uniformly
   random *within* each layer, and the quota is held at every point along the
@@ -555,9 +555,9 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
   requested of the model.
 
 ### Added
-- **`SALConfig.effective_prune_fraction`** — the fraction actually pruned, which
+- **`SALConfig.effective_prune_fraction`**: the fraction actually pruned, which
   the uniform constraint may round.
-- **`HeadMasker.pruned_heads()` / `pruned_heads_by_layer()`** — the set of heads
+- **`HeadMasker.pruned_heads()` / `pruned_heads_by_layer()`**: the set of heads
   the model was trained to operate without. Save it with the checkpoint: the
   adaptation is specific to *those* heads, and without the list the advantage is
   unrecoverable.
@@ -565,14 +565,14 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
   supervised and the custom-step loops.
 - **Control arms in `scripts/run_sal_qat_prototype.py`** (opt-in via
   `--variants`): `drophead`, `nonaccum`, `progressive`, `fi_drophead`, plus QAT
-  pairs. `drophead` is the one that matters — see below.
+  pairs. `drophead` is the one that matters: see below.
 - **Experiments**: `exp12_aligned_pruning.py` (aligned vs random head sets, with
   sliced cells under `--uniform-per-layer`), `exp13_crossarch_drophead.py`
   (DINOv2-base and GPT-2 Medium), `exp15_ijepa_aligned.py` (I-JEPA ViT-H/14),
   `diag_gpt2_nan.py`.
 
 ### Measured
-- **DropHead — per-step resampled head dropout — is the strong general method.**
+- **DropHead (per-step resampled head dropout) is the strong general method.**
   At 50% pruning + INT4 on ViT-B/16 / ImageNet-100, 10 seeds, 20 shared head
   selections: **+41.20pp** over a standard fine-tune at mask_ratio 0.3 (CI
   [+40.44, +41.96]) and **+49.77pp** at 0.5 (CI [+48.68, +50.86]), both 10/10
@@ -583,7 +583,7 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
   **+1.36pp after real slicing** at 16.5% fewer parameters (85.9M → 71.7M, CI
   [+0.53, +2.18], 8/10). Masked and sliced accuracy agree to **±0.01pp over 10
   seeds**. On an *arbitrary* set of the same size SAL is **27.6pp behind**
-  DropHead — the price of specialisation. So: SAL when you control and record
+  DropHead: the price of specialisation. So: SAL when you control and record
   the head set, DropHead when you do not.
 - **The control that distinguishes adaptation from selection.** A model trained
   without any masking does *not* find SAL's head set easy: its aligned-vs-random
@@ -604,13 +604,13 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
 
 ### Fixed
 - **GPT-2 needs `attn_implementation="eager"` on ROCm.** Under SDPA it returns
-  finite logits and corrupted gradients — grad norms of 7.7e13, 3.6e18 and `inf`
-  within 40 steps against 15–140 under eager — so `clip_grad_norm_` scales by
+  finite logits and corrupted gradients: grad norms of 7.7e13, 3.6e18 and `inf`
+  within 40 steps against 15–140 under eager, so `clip_grad_norm_` scales by
   `1/inf = 0`, nothing is learned and the loss goes NaN. Only the backward pass
   is affected, so a forward-only check passes.
 - **Experiments write their measurements before anything that presents them**,
   and a non-finite loss now raises instead of yielding a majority-class accuracy.
-- **`summary_table()` named its arms instead of counting them** — a run with
+- **`summary_table()` named its arms instead of counting them**: a run with
   four control variants produced three deltas and walked into `deltas["sal"]`.
 
 ### Docs
@@ -624,12 +624,12 @@ measured on LUMI (AMD MI250X / ROCm 6.2), ~85 GPU-hours, with the full trail in
 - **README rewritten around the complete picture**: both methods, the two
   deployment regimes, the full comparison table masked and sliced, the
   cross-architecture results, an explicit note that FI does not select heads,
-  and four additions to *What is not established* — that SAL's edge does **not**
+  and four additions to *What is not established*, that SAL's edge does **not**
   survive INT4 on top of slicing (+0.49pp, CI [−0.39, +1.37], 6/10), that 16.5%
   fewer parameters is not a measured speedup (v0.5.1 measured 1.1× GPU), that
   the aligned/sliced path has been measured on one architecture only, and that
   DropHead is ahead by 27.6pp whenever the head set is not yours to choose.
-- **`CLAUDE.md`**: LUMI operational notes — MIOpen kernel cache, the GPT-2/SDPA
+- **`CLAUDE.md`**: LUMI operational notes, MIOpen kernel cache, the GPT-2/SDPA
   trap, gating a batch with a small non-smoke run rather than a smoke.
 
 ## [0.5.1] — 2026-09-17

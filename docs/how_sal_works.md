@@ -72,7 +72,7 @@ Three results decide how SAL should be used.
 - **SAL's adaptation is real and entirely set-specific.** On the one head set
   it trained for it reads 76.51% against 20.33% for the matched baseline with
   the same set removed, which is +56.18pp. On sets it never saw: 34.52%, where
-  random sets off the baseline read 20.38% — a 0.05pp difference. Both the set
+  random sets off the baseline read 20.38%, a 0.05pp difference. Both the set
   **and** the ratio are fixed at training time (exp25).
 - **DropHead, the resampled variant, beats it on the product's own promise**,
   because its resilience holds on *any* head set of that size including SAL's

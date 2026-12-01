@@ -54,7 +54,7 @@ Training-time sparsification that makes neural networks structurally resilient t
 > **`probe()` → head training *or* magnitude selection → prune FFN neurons → recover → `torch.compile`**
 >
 > - **`probe()` first.** Two evaluation sweeps, no training: it measures how
->   much head damage costs *your* model. Nothing cheaper predicts that — not the
+>   much head damage costs *your* model. Nothing cheaper predicts that, not the
 >   architecture, not the parameter count, and not the fragility index. It does
 >   **not** pick the method: what picks the method is whether you can fine-tune
 >   after pruning.
@@ -62,25 +62,25 @@ Training-time sparsification that makes neural networks structurally resilient t
 >   method: it beats a standard fine-tune by **+57.2pp** at 50% head pruning +
 >   INT4. Its resilience holds on *any* head set of that size, and its
 >   seed-to-seed spread is 0.02–0.92pp. **Removing 33% of its heads leaves it
->   +0.14pp above its own dense row (77.69 vs 77.54) — but that row is not the
+>   +0.14pp above its own dense row (77.69 vs 77.54), but that row is not the
 >   control.** Against the dense checkpoint trained for the same five epochs
 >   with nothing pruned (80.44%), the same cell reads **−2.75pp**, because
 >   DropHead's training itself costs **2.90pp** of dense accuracy. "Free"
 >   compared an arm to itself; the earlier wording is withdrawn.
 > - **SAL** is the specialist, and its carve-out is **withdrawn**: on its own
 >   trained-for set it reads **76.51%**, +1.48pp over DropHead on that same set
->   at 85.9M — but **−0.67pp** on the same cell at 631M, and **34.52%** on a set
+>   at 85.9M, but **−0.67pp** on the same cell at 631M, and **34.52%** on a set
 >   it did not train for. It is supported, not recommended. Use it only where
 >   you cannot fine-tune after pruning, the deployed head set is fixed before
 >   training, and you have measured it ahead on your own model.
 > - **Most of the compression is in the FFN, not the heads.** At two epochs of
 >   recovery against the matched 2-epoch control, 25% of FFN neurons costs
->   **−0.83pp** and 50% of heads costs **−3.91pp** — heads are **4.7x more
+>   **−0.83pp** and 50% of heads costs **−3.91pp**: heads are **4.7x more
 >   expensive per unit of size removed**. (At five epochs the same comparison
 >   read −0.63 and −3.17pp; the multiplier survives the control correction.)
 > - **Which heads you remove: random, not magnitude.** +1.17pp at 50% of
 >   heads, separated on 3/3 seeds, and a tie at 25% and 33%. The code default
->   is already random. **For FFN neurons no criterion dominates** — magnitude
+>   is already random. **For FFN neurons no criterion dominates**: magnitude
 >   is +0.43pp at 25% of neurons and random +0.30pp at 50%, so the answer
 >   depends on the ratio.
 > - **2.04x on CPU is the largest speedup measured**, at batch 32, for 50% of
@@ -99,7 +99,7 @@ Training-time sparsification that makes neural networks structurally resilient t
 >
 > **Two caveats that apply to every number in this README.** INT4 figures from
 > the LUMI campaign are a **simulated per-channel quantize/dequantize
-> round-trip**, not a 4-bit kernel — bitsandbytes NF4 is CUDA-only and absent on
+> round-trip**, not a 4-bit kernel: bitsandbytes NF4 is CUDA-only and absent on
 > that ROCm image, so they measure the accuracy cost of 4-bit weight rounding
 > and say nothing about speed or memory. The rounding is done in fp32; the
 > rounded model is then **scored under `float16` autocast**, like every other
@@ -107,7 +107,7 @@ Training-time sparsification that makes neural networks structurally resilient t
 > autocast. Earlier revisions of this page said "autocast bfloat16" for both.
 >
 > And "ImageNet-1k" here is
-> **`evanarlian/imagenet_1k_resized_256`**, the open mirror of the gated set —
+> **`evanarlian/imagenet_1k_resized_256`**, the open mirror of the gated set:
 > canonical 1000 classes in canonical order, 256px shortest side. The pretrained
 > checkpoint reads 78.44% on it against the 80.3% on its card, the difference
 > being the resize and centre crop. All comparisons are internal to that setting.
@@ -256,7 +256,7 @@ more damage than spreading it.
 That grid was one seed, and under `random` its two arms landed 0.0039 apart —
 a tie. The five-seed run in [What we measured](#what-we-measured) settles it
 properly: with `random` selection, SAL leads head pruning by 2.45pp on 5 of 5
-seeds — one model, one binary task (GPT-2 Medium / SST-2, 355M), five seeds,
+seeds, one model, one binary task (GPT-2 Medium / SST-2, 355M), five seeds,
 **no recovery pass**. See [ROADMAP.md](ROADMAP.md) for the full trail.
 
 **Replicated on ImageNet-1k, with a recovery pass, at three seeds.** The grid
@@ -266,13 +266,13 @@ against the matched 2-epoch control (81.554%), 3 seeds per cell:
 
 | heads removed | random | magnitude | random − magnitude | separated on 3/3? |
 |---|---|---|---|---|
-| 25% | −1.20pp | −1.30pp | +0.10pp | no — **a tie** |
-| 33% | −1.70pp | −1.93pp | +0.23pp | no — **a tie** |
+| 25% | −1.20pp | −1.30pp | +0.10pp | no: **a tie** |
+| 33% | −1.70pp | −1.93pp | +0.23pp | no: **a tie** |
 | **50%** | **−2.74pp** | **−3.91pp** | **+1.17pp** | **yes** (+1.60pp at INT4) |
 
 **Random selection is the recommendation, and it is `compress()`'s default
-already.** At 50% the separation is clean — random's worst seed (78.67%) beats
-magnitude's best (77.81%) — and the comparison is *unmatched in random's
+already.** At 50% the separation is clean: random's worst seed (78.67%) beats
+magnitude's best (77.81%), and the comparison is *unmatched in random's
 disfavour*, since random's seed also draws the head set while magnitude's
 choice is deterministic. At 25% and 33% the ranges overlap and the honest word
 is "tie", not "random wins".
@@ -345,7 +345,7 @@ both cases rather than returning something quietly wrong.
 **The single most useful thing you can measure about your model costs two
 evaluation sweeps and no training: remove half the heads at random and see how
 far it falls.** That number decides which method is worth paying for, and nothing
-cheaper predicts it — not the architecture, not the parameter count, and not the
+cheaper predicts it, not the architecture, not the parameter count, and not the
 fragility index.
 
 ```python
@@ -356,28 +356,28 @@ print(pr.recommendation)
 
 | probe drop at 50% of heads | route | what to do |
 |---|---|---|
-| **> 30pp** — fragile | `sal_aligned` | **Magnitude + recovery if you can fine-tune after pruning; DropHead if you cannot.** With recovery: **77.57%** at 50% of heads after two epochs (exp29; exp32 replicates at 77.64%, 3 seeds), above both head methods, and SAL's or DropHead's weights add **+0.05pp / +0.07pp** to it, i.e. nothing. Without recovery, DropHead: **+54.95pp** over a standard fine-tune on random sets, **+63.47pp** on a fixed magnitude set, **+54.70pp** on SAL's own set (ViT-B/16, ImageNet-1k, 3 seeds). SAL only where the deployed set is fixed *before* training — +1.48pp over DropHead on that one set at 85.9M, and **−0.67pp** at 631M. |
-| **10–30pp** — intermediate | `drophead` | **Magnitude + recovery if you can fine-tune after pruning; DropHead if you cannot.** Removing 33% of heads leaves DropHead +0.14pp above its own dense row at 85.9M and −0.04pp at 631M — against a matched dense control it is −2.75pp, since the training itself costs 2.90pp. |
-| **< 10pp** — robust | `skip_heads` | **Skip head training — but this row is the one the evidence contradicts.** It was set from BERT-base's 5.15pp probe drop on ImageNet-100/SST-2 and phi-2 at one seed. Measured directly on BERT-base across four GLUE tasks (3 seeds), one-shot drops at 50% of heads are **−4.17 / −12.42 / −21.68 / −17.56pp** — three of four land in the 10–30pp band or above it, not in the skip band. And in that band magnitude + 2 epochs of recovery beat DropHead on **8 of 8 cells**. Treat `skip_heads` as unvalidated. |
+| **> 30pp**: fragile | `sal_aligned` | **Magnitude + recovery if you can fine-tune after pruning; DropHead if you cannot.** With recovery: **77.57%** at 50% of heads after two epochs (exp29; exp32 replicates at 77.64%, 3 seeds), above both head methods, and SAL's or DropHead's weights add **+0.05pp / +0.07pp** to it, i.e. nothing. Without recovery, DropHead: **+54.95pp** over a standard fine-tune on random sets, **+63.47pp** on a fixed magnitude set, **+54.70pp** on SAL's own set (ViT-B/16, ImageNet-1k, 3 seeds). SAL only where the deployed set is fixed *before* training: +1.48pp over DropHead on that one set at 85.9M, and **−0.67pp** at 631M. |
+| **10–30pp**: intermediate | `drophead` | **Magnitude + recovery if you can fine-tune after pruning; DropHead if you cannot.** Removing 33% of heads leaves DropHead +0.14pp above its own dense row at 85.9M and −0.04pp at 631M, against a matched dense control it is −2.75pp, since the training itself costs 2.90pp. |
+| **< 10pp**: robust | `skip_heads` | **Skip head training, but this row is the one the evidence contradicts.** It was set from BERT-base's 5.15pp probe drop on ImageNet-100/SST-2 and phi-2 at one seed. Measured directly on BERT-base across four GLUE tasks (3 seeds), one-shot drops at 50% of heads are **−4.17 / −12.42 / −21.68 / −17.56pp**: three of four land in the 10–30pp band or above it, not in the skip band. And in that band magnitude + 2 epochs of recovery beat DropHead on **8 of 8 cells**. Treat `skip_heads` as unvalidated. |
 
 The `route` strings are the values `probe()` returns and are kept for
-compatibility; `sal_aligned` names the **regime** — fragile enough that head
-damage is expensive — not the method. The route does not choose the method:
+compatibility; `sal_aligned` names the **regime** (fragile enough that head
+damage is expensive), not the method. The route does not choose the method:
 if you can fine-tune after pruning, magnitude + recovery is the strongest
 option measured in every band; if you cannot, DropHead is what you train with.
 
-Then, in order — **probe → head training *or* magnitude selection → FFN
+Then, in order, **probe → head training *or* magnitude selection → FFN
 neurons → recover → `torch.compile`**:
 
 1. **Probe.** It measures whether head damage is expensive on *your* model,
-   which is the quantity that orders the outcomes — not the architecture, not
+   which is the quantity that orders the outcomes, not the architecture, not
    the parameter count, not the fragility index. It does **not** pick the
    method; step 2 does.
 2. **Decide whether you can fine-tune after pruning. That decision dominates
    the training method.** If you can, **magnitude selection + recovery** is the
-   strongest single-architecture option measured — **77.57%** at 50% of heads
+   strongest single-architecture option measured: **77.57%** at 50% of heads
    after **two** epochs of recovery (exp29; exp32 replicates it at **77.64%**
-   on 3 seeds), against SAL's 76.51% and DropHead's 72.54% — and it needs no
+   on 3 seeds), against SAL's 76.51% and DropHead's 72.54%, and it needs no
    special training method at all. At a fixed head set neither SAL's nor
    DropHead's weights are worth more than **+0.05pp / +0.07pp** as a starting
    point for that fine-tune. On BERT-base across four GLUE tasks it beat
@@ -385,24 +385,24 @@ neurons → recover → `torch.compile`**:
    training is what you have: DropHead is general over head sets and stable
    across seeds (sd 0.02–0.92pp), where SAL is specific to one set and spans
    0.50–17.55pp. The "SAL when the deployed head set is fixed at training time"
-   carve-out is **withdrawn** — exp28b measured exactly that cell on a 631M
+   carve-out is **withdrawn**: exp28b measured exactly that cell on a 631M
    encoder and DropHead matched or beat SAL on 3/3 seeds. SAL remains
    supported; see [When to use SAL](#when-to-use-sal). **Neither head method is
-   callable from this package yet** — see the note at the top.
+   callable from this package yet**: see the note at the top.
 3. **Prune FFN neurons.** This is where the bulk of the compression is, and it is
-   roughly **five times cheaper per unit of size** than head pruning — see
+   roughly **five times cheaper per unit of size** than head pruning: see
    [MLP neurons vs. attention heads](#mlp-neurons-vs-attention-heads) below.
    The tooling for it (`MLPMasker`, `slice_mlp_neurons`) ships in
    [sal-torch-pro](#sal-torch-pro), not in this package.
 4. **`torch.compile`.** Measured **on GPU**: 1.12x on a dense ViT-B/16 at batch
-   32, 1.50x on a pruned one, and 2.2x at batch 1 — where pruning alone buys
+   32, 1.50x on a pruned one, and 2.2x at batch 1, where pruning alone buys
    almost nothing, also on GPU.
 
 **Report latency per batch size, and state the device and the backend.** At
 batch 32 the measured pruning speedups run 1.15x (25% of FFN neurons) to
 **1.74x on GPU** and **2.04x on CPU** (50% of heads + 50% of neurons, torch /
-oneMKL — 1.95x through ONNX Runtime on the same CPU). **At batch 1 on a GPU
-every pruning configuration is 1.00x** — a ViT-B/16 there is kernel-launch
+oneMKL: 1.95x through ONNX Runtime on the same CPU). **At batch 1 on a GPU
+every pruning configuration is 1.00x**: a ViT-B/16 there is kernel-launch
 bound, and the only speedup available is the compiler's. That is a GPU
 statement and earlier revisions of this page did not say so: on CPU, where the
 same shape is arithmetic-bound rather than launch-bound, batch 1 does benefit
@@ -431,7 +431,7 @@ the 10-seed protocol from the tables further down; the rest are 3 seeds (phi-2,
 
 **That table is ImageNet-100 (and SST-2 for the two text models). ViT-B/16 is the
 one row that has since been re-measured on ImageNet-1k**, three seeds, the full
-50 000-image validation split — and it is the anchor the thresholds should be
+50 000-image validation split, and it is the anchor the thresholds should be
 read against:
 
 | ViT-B/16, ImageNet-1k, at 50% of heads | vs the matched baseline |
@@ -445,13 +445,13 @@ read against:
 
 The probe called this model fragile and the route was right: both methods are
 worth large amounts here. What the 1k replication adds is the **shape** of the
-two gains — DropHead's +55 to +63pp is the same size wherever it is scored, and
+two gains: DropHead's +55 to +63pp is the same size wherever it is scored, and
 SAL's +56pp exists on exactly one set and falls to +14pp off it. The
 ImageNet-100 reading of `SAL − DropHead = +2.02pp` reproduces at **+1.48pp** on
 SAL's own set, and is **−42.66pp** at the cell where the head set is not
 SAL's to choose.
 
-**SAL's lead over DropHead tracks the probe almost monotonically** — +31.0pp at a
+**SAL's lead over DropHead tracks the probe almost monotonically**: +31.0pp at a
 94pp drop down to +0.1pp at 4pp, two adjacent inversions across two modalities
 and a 122x range of parameter count. The two quantities share no measurement:
 the probe comes from the standard fine-tune alone, and the margin contains no
@@ -468,11 +468,11 @@ baseline term.
 Caveats worth carrying: six points make a usable heuristic, not a calibrated
 boundary, and nothing here gives a principled threshold. The two text models sit
 at a 50.9% majority-class floor, so their small drops are partly a ceiling
-effect — DINOv2-large is the case that falsifies FI without that excuse.
+effect: DINOv2-large is the case that falsifies FI without that excuse.
 
 ### MLP neurons vs. attention heads
 
-Head pruning is the *small* half of the compression — and on ImageNet-1k, with a
+Head pruning is the *small* half of the compression, and on ImageNet-1k, with a
 recovery pass and a matched control, the gap is wider than the ImageNet-100
 reading suggested. Measured against **the same checkpoint that saw the same five
 epochs with nothing pruned** (80.44% / 79.01% INT4), three seeds, full
@@ -495,7 +495,7 @@ the matched 2-epoch control (**81.554%**, 3 seeds, nothing pruned):
 
 **For FFN neurons, no selection criterion dominates.** Magnitude is better at
 25% of neurons (+0.43pp, separated on 3/3 seeds by 0.32pp) and random is
-better at 50% (+0.30pp, separated on 3/3 but by only **0.07pp** — one more
+better at 50% (+0.30pp, separated on 3/3 but by only **0.07pp**: one more
 seed could close it). That is the opposite shape from the head case, where
 random wins at 50% by 1.17pp with no overlap. **A single "prune by X"
 recommendation does not survive both structures**; prune heads at random and
@@ -517,7 +517,7 @@ pruning cost*, because the control is itself better at two epochs.
 with them (exp26, 22 jobs, 97.2 GPU-hours). Head masking, `slice_heads()`, the
 probe and the Fragility Index are all in this package.
 
-**At comparable size removed, FFN pruning costs 4.7x less than head pruning** —
+**At comparable size removed, FFN pruning costs 4.7x less than head pruning**:
 0.83pp at −16.4% against 3.91pp at −16.5%, measured at two epochs against the
 matched control. The joint arm is worse than the sum of its parts: −9.73pp
 against −3.58 for the FFN half and −3.91 for the head half, so head and FFN
@@ -538,7 +538,7 @@ load-bearing:
 | batch | **32**. At batch 1 the same arm reads 1.944x, and on GPU 1.74x |
 
 **A second backend does not reach 2x.** Through ONNX Runtime 1.31.1 on the same
-CPU at the same thread count, the same arm reads **1.952x** — while being
+CPU at the same thread count, the same arm reads **1.952x**, while being
 *faster in absolute terms* than torch on every arm at every batch (1118 ms
 against 1317 ms for this cell). The reason is the denominator: ORT speeds the
 dense model up by 1.23x and the pruned one by 1.18x, so **a better backend
@@ -556,7 +556,7 @@ because a ViT-B/16 there is kernel-launch bound. **Any latency claim must state
 its batch size, its device and its backend**, or it is not a claim.
 
 The reference matters here and is easy to get wrong: against the *pretrained*
-checkpoint's 78.44%, 25% of FFN neurons reads **+1.37pp** — but that compares a
+checkpoint's 78.44%, 25% of FFN neurons reads **+1.37pp**, but that compares a
 model with five epochs of ImageNet-1k against one with none. The matched control
 is the one that answers "does pruning cost accuracy", and the answer is −0.63pp.
 
@@ -571,14 +571,14 @@ parameters:
 
 The FFN has redundancy the attention block does not: 3072 neurons per layer give
 a random draw far more room than 12 heads do. At 50% of neurons the reduction is
-33.0% of all parameters — twice what 50% of heads removes — for −7.2pp, still
+33.0% of all parameters (twice what 50% of heads removes), for −7.2pp, still
 less than heads cost at half the reduction. Adding head pruning *on top of*
 neuron pruning was measured and is a bad trade: at a matched 57.5M, neurons alone
 lose 7.2pp while heads-33%+neurons-33% lose 14.3pp and heads-50%+neurons-25% lose
 20.3pp, for 0.04x–0.12x of extra speed.
 
 And the smaller model is faster, measured the same way as the head results above
-— ViT-B/16 at batch 32 on one MI250X, median of 50 runs after 10 warmup,
+, ViT-B/16 at batch 32 on one MI250X, median of 50 runs after 10 warmup,
 `max-autotune`:
 
 | neurons pruned | params | retention | eager | compiled | **total** | throughput |
@@ -589,7 +589,7 @@ And the smaller model is faster, measured the same way as the head results above
 | 50% | 57.5M | −7.2pp | 35.46 ms | 31.89 ms | **1.50x** | 1004 img/s |
 
 At batch 1 none of this helps: slicing measures 0.98x and 0.93x for the 25% and
-33% cells, and the speedup there is the compiler's — 2.2x with
+33% cells, and the speedup there is the compiler's, 2.2x with
 `reduce-overhead`, at any size. Roughly half the parameters have to go before
 slicing moves a batch-1 number at all. The two regimes are the same ones the
 head results run into, in [Does the smaller model actually run
@@ -626,7 +626,7 @@ without SAL training.
 > choose a method.** That was the hypothesis and it was tested on six
 > architectures and refuted in both directions: a model with a *higher* FI lost
 > twelve times less accuracy than one with a lower FI, and the lowest-FI vision
-> model in the set collapsed to chance. `probe()` is the router — it measures the
+> model in the set collapsed to chance. `probe()` is the router: it measures the
 > model's loss under the pruning you intend, which is the quantity that actually
 > orders the outcomes. See [Start with the
 > probe](#start-with-the-probe-not-with-a-guess).
@@ -786,8 +786,8 @@ thing loses.
 
 > **That GPT-2 study is no longer the project's primary evidence.** It is one
 > model, one binary task, 355M parameters and no recovery pass. The ImageNet-1k
-> campaign — three seeds, the full 50 000-image validation split, a dense
-> control trained for the same number of epochs — supersedes it wherever the
+> campaign: three seeds, the full 50 000-image validation split, a dense
+> control trained for the same number of epochs: supersedes it wherever the
 > cells overlap, and it reaches a different conclusion: against a matched
 > control, with a recovery pass available, the training-time method is close to
 > irrelevant. Read the GPT-2 table below as the historical record that motivated
@@ -896,7 +896,7 @@ cannot answer, not a t-test on the magnitude.
 **What holds.** SAL wins 5 of 6 compressed variants, and it costs nothing on the
 clean model (+0.57pp — SAL is not buying resilience with accuracy). The effect
 is largest and most reliable exactly where SAL was designed to work: **head
-pruning**, +2.45pp at 33% on every seed and +2.06pp at 50% — GPT-2 Medium /
+pruning**, +2.45pp at 33% on every seed and +2.06pp at 50%, GPT-2 Medium /
 SST-2, one binary task, five seeds, **no recovery pass**. Both combined
 recipes hold too.
 
@@ -966,7 +966,7 @@ architecture and task-difficulty are all confounded across these two studies,
 and nothing here separates them. Do not assume your model lands at either end —
 measure it with `RobustnessTest`.
 
-#### ViT-B/16 on ImageNet-100 — fifteen seeds, and what ImageNet-1k later took back
+#### ViT-B/16 on ImageNet-100: fifteen seeds, and what ImageNet-1k later took back
 
 > **Superseded for every cell it shares with the ImageNet-1k series
 > (exp23 to exp28b).** This study is ImageNet-100, 100-way, and the three-seed
@@ -988,7 +988,7 @@ selections** rather than the 3 used above
 | SAL + QAT | 45.6% ± 4.3 | +14.5pp ± 4.3, 95% CI [+12.4, +16.7], 15/15 seeds, ImageNet-100 |
 
 That +14.5pp **replicates** on ImageNet-1k at three seeds, where the same cell
-reads +14.57pp — and on that same cell DropHead reads **+57.23pp**, which is
+reads +14.57pp, and on that same cell DropHead reads **+57.23pp**, which is
 what makes the figure a measurement of SAL rather than a recommendation of it.
 See [the ImageNet-1k results](#v06x--the-imagenet-1k-replication).
 
@@ -1015,28 +1015,28 @@ is the one ImageNet-1k contradicted.
 - **At 50% pruning SAL is robust; at 33% on this setup it is weak and
   inconsistent.** The 33% mean is small (+2 to +7pp depending on mask ratio)
   and one recurring seed sits *below* baseline at four of the five mask ratios,
-  at 20 head selections — not noise. The reading that fits: SAL trains a model
+  at 20 head selections, not noise. The reading that fits: SAL trains a model
   to operate under heavy structural damage, so when the real damage is *milder*
   than what it trained for, the adaptation can be a net loss.
   **This does not generalise into a rule about 33%.** On GPT-2 Medium (above)
   33% is SAL's single most reliable row, +2.45pp on 5/5 seeds, and on
   ViT/CIFAR-10 it is +14.37pp on 3/3. Three setups, three answers at the same
-  prune ratio — so 33% is where the *model and task* decide, and the only
+  prune ratio, so 33% is where the *model and task* decide, and the only
   honest instruction is to measure yours with `RobustnessTest`.
 - **Three head selections per cell is too few to publish from.** The same
   fifteen checkpoints scored at 3 selections gave a standard deviation of
   11.07pp; at 20 it is 4.28pp, with the mean essentially unchanged. The
   baseline looked like it spanned 23.6–36.5% at 3 selections and in fact spans
   1.6pp. Head-selection sampling, not the training seed, was the dominant noise
-  term — and it is the cheapest to remove, since it costs evaluation passes and
+  term, and it is the cheapest to remove, since it costs evaluation passes and
   no retraining.
 
-#### v0.7.0 — what the shipped pipeline reproduces
+#### v0.7.0: what the shipped pipeline reproduces
 
 Every figure in this README until v0.7.0 was measured by the research scripts.
 The release gate asked the only question that makes them product claims: does
 `CompressionPipeline`, as installed from PyPI, land on the same numbers. Six
-bands were written down before the runs — three cells, each scored twice, once
+bands were written down before the runs: three cells, each scored twice, once
 against the archived recipe (**paper mode**, two-sided, because a reproduction
 landing outside the cell has not reproduced it) and once against the shipped
 defaults (**default mode**, one-sided). The bands were never widened, and the
@@ -1088,7 +1088,7 @@ backbone where every published vision figure was measured at **20x**
 invisible without a reproduction run, and both had been documented as
 correct.
 
-#### v0.6.x — the ImageNet-1k replication
+#### v0.6.x: the ImageNet-1k replication
 
 **This is the most rigorous evidence in the project, and where the cells overlap
 it supersedes every ImageNet-100 figure below.** ViT-B/16 on **ImageNet-1k**
@@ -1099,7 +1099,7 @@ classes, **three seeds (42, 123, 456), the full validation split**, 5 epochs,
 `EXP25_ALIGNED.md`, `EXP27_DROPHEAD.md`.
 
 The control for everything here is **the matched baseline**: the same images,
-optimiser, schedule and epoch count with nothing masked — **80.44% / 79.01%
+optimiser, schedule and epoch count with nothing masked, **80.44% / 79.01%
 INT4**. Not the pretrained checkpoint, which has seen no fine-tuning.
 
 **DropHead is general.** Scored against that baseline on the **identical** head
@@ -1113,7 +1113,7 @@ set, 3/3 seeds, every cell:
 | 50% of heads, 20 random sets | **75.33%** | 20.38% | **+54.95pp** |
 | 50% + INT4, 20 random sets | **73.29%** | 16.06% | **+57.23pp** |
 
-**Removing 33% of DropHead's heads leaves it +0.14pp above its own dense row** (77.69% vs 77.54%, and 76.12 vs 76.09 at INT4) — but that row is not the control. Against the dense checkpoint trained for the same five epochs with nothing pruned (80.44%) the same cell reads **−2.75pp**, because DropHead's training costs **2.90pp** of dense accuracy on its own. The earlier "free" wording compared an arm to itself and is withdrawn. At 50% it costs 5.01pp against its own dense row.
+**Removing 33% of DropHead's heads leaves it +0.14pp above its own dense row** (77.69% vs 77.54%, and 76.12 vs 76.09 at INT4), but that row is not the control. Against the dense checkpoint trained for the same five epochs with nothing pruned (80.44%) the same cell reads **−2.75pp**, because DropHead's training costs **2.90pp** of dense accuracy on its own. The earlier "free" wording compared an arm to itself and is withdrawn. At 50% it costs 5.01pp against its own dense row.
 
 **DropHead is also stable, which SAL is not.** Seed-to-seed standard deviation
 over six measured rows: **DropHead 0.02–0.92pp, SAL 0.50–17.55pp.** SAL's clean
@@ -1130,7 +1130,7 @@ one set it trained without, against the baseline on that identical set:
 | *the set, scored on the baseline vs a random set* | — | **−0.05pp** | — |
 
 The last row is the control that settles it: **SAL's head set is worth 0.05pp to
-a model that did not train for it.** The set is not a clever selection — it was
+a model that did not train for it.** The set is not a clever selection: it was
 drawn at random. What SAL learned is not "operate with fewer heads" but "operate
 without *these* heads", worth 42pp on that set and nothing off it.
 
@@ -1158,9 +1158,9 @@ for the *same* number of epochs, and the 2-epoch and 5-epoch controls differ by
 1.11pp.
 
 SAL on its own set is **+0.91pp over DropHead on that same set** and −1.11pp
-under magnitude + recovery, which it beats on convenience — no fine-tuning pass.
+under magnitude + recovery, which it beats on convenience, no fine-tuning pass.
 Two conditions come attached and neither is small: **the head set must be fixed
-at training time**, and **so must the ratio** — at 33%, a subset of its own set
+at training time**, and **so must the ratio**, at 33%, a subset of its own set
 and therefore an architecture it never trained for, SAL falls to 72.76%, below
 magnitude + recovery's 78.85%.
 
@@ -1173,23 +1173,23 @@ recovery pass, no training-time masking method is buying you much.
 **Two retractions.** The ImageNet-100 campaign's **+22pp** headline came from the
 three most favourable seeds of five and is withdrawn (`PHASE2A.md`); the
 replicated figure is +14.57pp at 50% + INT4, on the comparison SAL has always
-made — against its *own* baseline, on sets it did not train for. And the
+made, against its *own* baseline, on sets it did not train for. And the
 **"costs 0.3–1.5pp of clean accuracy"** claim does not survive three seeds: see
 the 0.50–17.55pp spread above. A method whose accuracy moves thirty points with
 the training seed cannot carry a sub-2pp cost claim.
 
-#### v0.6.0 — two methods, two deployment regimes (ImageNet-100)
+#### v0.6.0: two methods, two deployment regimes (ImageNet-100)
 
 The v0.6.0 campaign on LUMI (AMD MI250X, ~85 GPU-hours) added the control arms
 that had never been run, and they changed the picture. Everything below is
 ViT-B/16 / ImageNet-100, 5 epochs, **10 seeds**, **20 shared head selections per
 cell**, full trail in `results/lumi_v060/PHASE2{C,D,E,F}.md`. **Where it overlaps
-the ImageNet-1k tables above, those supersede it** — in particular the
+the ImageNet-1k tables above, those supersede it**, in particular the
 `SAL − DropHead = +2.02pp` reading, which holds only on SAL's own head set
 (+1.48pp on 1k) and is −42.66pp where the set is not SAL's to choose.
 
-**DropHead** — per-step resampled head dropout, the full ratio from step 0, no
-accumulation — is the strong general method. At 50% head pruning + INT4:
+**DropHead** (per-step resampled head dropout, the full ratio from step 0, no
+accumulation) is the strong general method. At 50% head pruning + INT4:
 
 | arm | P50+I4, mask_ratio 0.3 | vs baseline | P50+I4, mask_ratio 0.5 | vs baseline |
 |---|---|---|---|---|
@@ -1200,9 +1200,9 @@ accumulation — is the strong general method. At 50% head pruning + INT4:
 
 Both attempts to improve the draw **lose to plain uniform random on 0/10 seeds**
 (see the FI note above). What matters is total exposure to the perturbation, not
-which heads get hit — a ramp simply delivers less of it.
+which heads get hit: a ramp simply delivers less of it.
 
-**SAL** — accumulate heads during a window and hold them to the end — behaves
+**SAL** (accumulate heads during a window and hold them to the end) behaves
 differently: it specialises. It is far worse than DropHead on an *arbitrary* head
 set, and better than it on the *one set it trained without*. Scored at
 mask_ratio 0.5 with `uniform_per_layer=True`, every cell a perturbation of
@@ -1215,7 +1215,7 @@ identical size:
 | DropHead | 92.36% | 81.60% | 82.16% | 81.59% | 82.25% |
 
 The sliced model is **85.9M → 71.7M parameters, 16.5% smaller**, and masked and
-sliced accuracy agree to **±0.01pp over 10 seeds** — so the retained accuracy is
+sliced accuracy agree to **±0.01pp over 10 seeds**, so the retained accuracy is
 a genuinely smaller model, not a masking artifact.
 
 | comparison | result |
@@ -1224,7 +1224,7 @@ a genuinely smaller model, not a masking artifact.
 | **standard fine-tune** on that same set vs a random set | −5.14pp, CI [−12.79, **+2.51**], 2/10 |
 | SAL vs DropHead, **identical** head set | **+2.02pp**, CI [+1.54, +2.50], 10/10 |
 | **sliced** SAL on its set vs **sliced** DropHead on a random set | **+1.36pp**, CI [+0.53, +2.18], 8/10 |
-| the same, **with INT4 on top** | +0.49pp, CI [−0.39, **+1.37**], 6/10 — **not established** |
+| the same, **with INT4 on top** | +0.49pp, CI [−0.39, **+1.37**], 6/10, **not established** |
 
 The second row is the control that matters and it is why this is adaptation
 rather than selection: a model that never trained with masking does **not** find
@@ -1239,7 +1239,7 @@ there (+50.78pp for SAL-aligned, +50.30pp for DropHead-random, both 10/10).
 **So: which one you want depends on whether you control the head set.**
 
 **Both rows below assume you cannot fine-tune after pruning.** If you can,
-neither is the recommendation — magnitude + 2 epochs of recovery beats both, and
+neither is the recommendation: magnitude + 2 epochs of recovery beats both, and
 SAL's or DropHead's weights add +0.05pp / +0.07pp to it. This table is the
 ImageNet-100 reading of the head-training choice, kept for the trail.
 
@@ -1266,7 +1266,7 @@ latency one. It is now measured: ViT-B/16, AMD Instinct MI250X, torch
 2.5.1+rocm6.2, median of 50 runs after 10 warmup, `slice_heads()` for the sliced
 arms and stock `torch.compile` for the compiled ones.
 
-**Batch 32 — batched or offline inference**
+**Batch 32: batched or offline inference**
 
 | arm | params | eager | from slicing | best compiled | from compiling | **total** | throughput |
 |---|---|---|---|---|---|---|---|
@@ -1275,12 +1275,12 @@ arms and stock `torch.compile` for the compiled ones.
 | **sliced-50** | **71.7M** | 39.03 ms | **1.20x** | **34.19 ms** (`max-autotune`) | 1.14x | **1.37x** | **936 img/s** |
 
 Slicing and compiling **compound almost exactly**: 1.20 × 1.14 = 1.37, and
-throughput rises 761 → 936 img/s, **+23%**. Worth noting on its own —
+throughput rises 761 → 936 img/s, **+23%**. Worth noting on its own:
 **sliced-50 in plain eager (39.03 ms) already beats the dense model under
 `max-autotune` (42.03 ms)**, so removing half the heads buys more than compiling
 the dense model does, and costs no compilation time.
 
-**Batch 1 — single requests**
+**Batch 1: single requests**
 
 | arm | eager | from slicing | best compiled | from compiling | total |
 |---|---|---|---|---|---|
@@ -1288,7 +1288,7 @@ the dense model does, and costs no compilation time.
 | sliced-33 | 8.64 ms | 0.96x | 3.80 ms (`reduce-overhead`) | 2.27x | 2.19x |
 | sliced-50 | 8.62 ms | 0.96x | 3.73 ms (`max-autotune`) | 2.31x | 2.23x |
 
-**Slicing buys nothing at batch 1 — it is marginally slower.** At this shape the
+**Slicing buys nothing at batch 1: it is marginally slower.** At this shape the
 GPU is bound by kernel launch overhead, not by arithmetic, so taking work out of
 each kernel does not shorten the wall clock. Compilation is what helps, and it
 helps a lot: **2.16x** on the dense model, because `reduce-overhead` attacks
@@ -1303,11 +1303,11 @@ compiled dense one.
 `max-autotune` costs 86-194 s of compilation per shape and `reduce-overhead`
 7-12 s, paid once per process. One caution from running this: `torch.compile`
 caches a limited number of variants per process (8 by default), and past that
-limit it falls back to eager **silently** — a sweep over several models and batch
+limit it falls back to eager **silently**, a sweep over several models and batch
 sizes needs `torch._dynamo.reset()` between them, or the later rows quietly
 report eager timings as though they were compiled.
 
-#### Cross-architecture — does DropHead's advantage travel?
+#### Cross-architecture: does DropHead's advantage travel?
 
 Three architectures and two training objectives, same masking protocol
 (`experiments/exp13_crossarch_drophead.py`, 3 seeds each for the two new ones):
@@ -1321,7 +1321,7 @@ Three architectures and two training objectives, same masking protocol
 | **GPT-2 Medium** / SST-2 (causal LM, 3 seeds) | baseline | 92.7% | 89.4% | 84.1% |
 | | DropHead | 92.1% | **90.7%** (+1.3pp, 3/3) | **88.4%** (+4.3pp, 3/3) |
 
-The ordering holds everywhere, but the margins differ by an order of magnitude —
+The ordering holds everywhere, but the margins differ by an order of magnitude,
 and the baseline row says why. **GPT-2 on SST-2 keeps 84.1% at 50% head pruning**
 where DINOv2 collapses to 1.6%. There is almost no damage to repair, so there is
 almost nothing to win. This is the clearest statement yet of the scope rule:
@@ -1383,7 +1383,7 @@ the adaptation cannot.
   (82.16% vs 54.56% at mask_ratio 0.5, 10 seeds) and by **42.66pp** on
   ImageNet-1k at 50% + INT4 (73.29% vs 30.63%, 3 seeds). SAL's advantage exists
   only on the specific set it trained without, which means you must record that
-  set and prune exactly it. If you cannot, use DropHead — and if you can
+  set and prune exactly it. If you cannot, use DropHead, and if you can
   fine-tune after pruning, neither: magnitude + recovery beats both.
 - **That SAL's edge survives INT4.** Sliced and in FP16 it is +1.36pp, CI
   [+0.53, +2.18], 8/10 seeds on ImageNet-100. With INT4 weights stacked on top
@@ -1400,10 +1400,10 @@ the adaptation cannot.
   with fewer seeds; the stable statement is the aligned-set one, **−3.93pp**.
 - **That SAL's weights pre-condition a recovery fine-tune.** They do not. At a
   fixed head set, SAL pre-training is worth **+0.05pp** after five epochs of
-  recovery, and DropHead's **+0.07pp** — i.e. nothing, against starting from the
+  recovery, and DropHead's **+0.07pp**: i.e. nothing, against starting from the
   pretrained checkpoint. If a post-prune fine-tune is available to you, the
   training-time method is close to irrelevant.
-- **That slicing helps at batch size 1.** It does not — it is marginally
+- **That slicing helps at batch size 1.** It does not: it is marginally
   *slower* (0.96x), because that shape is bound by kernel launch overhead rather
   than arithmetic. The speedup at batch 32 is measured and real (1.20x eager,
   1.37x compiled); see [Does the smaller model actually run
@@ -1415,13 +1415,13 @@ the adaptation cannot.
   head+FFN pruning measures **1.74x at batch 32** with half the parameters
   removed and **1.00x at batch 1** in every configuration, so the GPU target
   stays withdrawn. On CPU the same arm reads **2.044x at batch 32** under
-  torch/oneMKL and **1.952x** under ONNX Runtime — so it clears 2x on one
+  torch/oneMKL and **1.952x** under ONNX Runtime, so it clears 2x on one
   backend and not the other, at a cost of −9.73pp against the matched
   2-epoch control. 1.37x is what 50% of heads buys with compilation on top.
   Attention is roughly a third of a transformer block, so the headroom is in
-  the FFN — which is in [sal-torch-pro](#sal-torch-pro), not this package.
+  the FFN, which is in [sal-torch-pro](#sal-torch-pro), not this package.
 - **That the aligned/sliced result travels.** It has been measured on **one
-  architecture** — ViT-B/16, now on both ImageNet-100 and ImageNet-1k, where the
+  architecture**: ViT-B/16, now on both ImageNet-100 and ImageNet-1k, where the
   aligned-set effect replicated (+56.18pp over the matched baseline on the
   identical set, 3/3 seeds). That is a harder dataset, not a second
   architecture. The cross-architecture table covers DropHead on DINOv2 and
@@ -1429,7 +1429,7 @@ the adaptation cannot.
 - **Anything at all above ~631M.** 631M itself is now measured: the first
   attempt (exp28) collapsed every arm including the unmasked control and
   produced no comparison, but the corrected recipe (exp28b, frozen target
-  encoder) holds the control on 3/3 seeds and the comparison goes through —
+  encoder) holds the control on 3/3 seeds and the comparison goes through,
   DropHead ahead of SAL on every cell. **The earlier instruction to "treat every
   number in this README as applying to supervised fine-tuning at ≤350M" is
   withdrawn**; it predated exp28b and contradicted the 631M row in
@@ -1447,7 +1447,7 @@ the adaptation cannot.
   an order of magnitude between them, so the README still should not be read as
   claiming SAL is cross-modally validated.
 - **What decides whether 33% pruning helps.** Three setups give three answers at
-  the same prune ratio — GPT-2 Medium +2.45pp on 5/5, ViT/CIFAR-10 +14.37pp on
+  the same prune ratio: GPT-2 Medium +2.45pp on 5/5, ViT/CIFAR-10 +14.37pp on
   3/3, ViT-B/16/ImageNet-100 weak and one seed negative. Task difficulty
   (2-way / 10-way / 100-way) is the obvious candidate and is confounded with
   architecture and dataset. Nothing measured so far separates them, so there is
@@ -1478,20 +1478,20 @@ is to measure your own model instead of inheriting someone else's regime.
 
 | your setup | recommendation |
 |---|---|
-| **Any model, before anything else** | **`pipe.probe()`.** Two eval sweeps, no training. It measures how much head damage costs your model; it does **not** choose the method. **The method is chosen by whether you can fine-tune after pruning** — if you can, magnitude + recovery, in every band; if you cannot, DropHead, and SAL only where the deployed set is fixed before training (and even there DropHead matched or beat it at 631M). The probe tells you how much is at stake. See [Start with the probe](#start-with-the-probe-not-with-a-guess). |
-| **You can run a fine-tuning pass after pruning** | **Magnitude + recovery, and skip the special training method.** On ImageNet-1k it is the strongest single-architecture option at 50% of heads: **77.57% / 75.55% INT4 after two epochs** of recovery (exp29; exp32 replicates at 77.64% / 75.43% on 3 seeds), against SAL's 76.51% / 73.95% on its own set. **Two epochs produces a better model than five and a larger pruning cost**, and both are true: 77.64% against 77.27%, but **−3.91pp** against the matched 2-epoch control where five epochs cost **−3.17pp** against its own — because the control is itself better at two epochs (81.55% vs 80.44%). Ten epochs is worse than one, **on a single seed** — that cell was not replicated, where the 1/2/3/5-epoch points are 3 seeds each. And SAL's weights are **not** a useful starting point — at a fixed head set SAL pre-training is worth **+0.05pp**. |
-| **The probe says > 30pp, and you know which heads you will remove** | **If you can fine-tune after pruning, magnitude + recovery; otherwise DropHead first, and SAL only if you measure it ahead on your model.** This is SAL's best cell and the only one where it has ever led: +1.48pp over DropHead at INT4 on ViT-B/16 (below), and **−0.67pp** on the same cell at 631M (exp28b), so the lead does not survive a change of model. If you do use SAL, keep `uniform_per_layer=True` (the default). Save `pruned_heads()` with the checkpoint and slice that set. 16.5% fewer parameters, **+56.18pp** over a standard fine-tune on that identical set and **+0.91pp** over DropHead at INT4 (ImageNet-1k, 3 seeds). Without the saved set the advantage is unrecoverable: off its own set SAL reads 34.52% against DropHead's 75.33%. The **ratio** must match too — at 33% of heads, a subset of its own set, SAL falls to 72.76%. |
-| **The probe says > 10pp and the pruning is out of your hands** | **DropHead, not SAL.** Per-step resampled head dropout: **+57.2pp** over a standard fine-tune at 50% pruning + INT4 on ViT-B/16 / ImageNet-1k, 3 seeds, and **+63.5pp** on a fixed magnitude set. 33% of heads leaves it **+0.14pp above its own dense row** and **−2.75pp against a matched dense control** — its training costs 2.90pp on its own. SAL on an arbitrary set is **42.7pp behind** it. DropHead is also the stable one: seed-to-seed sd 0.02–0.92pp against SAL's 0.50–17.55pp. |
-| **The probe says < 10pp** | **Verify before trusting this row.** On BERT-base and phi-2 both head methods landed within 0.1pp of a standard fine-tune, and on I-JEPA DropHead cost 1.1pp of clean accuracy for no gain — but BERT-base, probed at −5.15pp, loses **−4.17 to −21.68pp** one-shot at 50% of heads across four GLUE tasks, mostly outside this band, and magnitude + 2 epochs of recovery beats DropHead there on 8/8 cells. Compress, then recover, and measure on your own task. |
-| **Where your compression actually comes from** | **FFN neurons, not heads** — measured on ImageNet-1k with a matched control, **roughly five times cheaper per unit of size**: 25% of neurons costs 0.63pp at −16.4%, where 50% of heads costs 3.17pp at −16.5%. Not in this package; see [MLP neurons vs. attention heads](#mlp-neurons-vs-attention-heads). |
-| **You need 2x** | **On CPU, yes, on one backend, at batch 32, for −9.73pp. On GPU, no.** CPU: 50% of heads + 50% of FFN neurons reads **2.044x at batch 32** under torch 2.5.1 / oneMKL on an AMD EPYC 7A53 at 7 threads (three passes within 0.6 ms), and **1.952x** through ONNX Runtime 1.31.1 on the same CPU — which is *faster in absolute terms* and yet a lower ratio, because a better backend speeds the dense denominator up more than the pruned arm. At batch 1 on CPU the same arm is 1.944x. It costs **−9.725pp** against the matched 2-epoch control, −11.270pp at INT4. GPU: the highest measured speedup is **1.74x** at batch 32 and every configuration is 1.00x at batch 1, so the GPU 2x target stays withdrawn. **No configuration measured clears 2x on both backends.** |
+| **Any model, before anything else** | **`pipe.probe()`.** Two eval sweeps, no training. It measures how much head damage costs your model; it does **not** choose the method. **The method is chosen by whether you can fine-tune after pruning**, if you can, magnitude + recovery, in every band; if you cannot, DropHead, and SAL only where the deployed set is fixed before training (and even there DropHead matched or beat it at 631M). The probe tells you how much is at stake. See [Start with the probe](#start-with-the-probe-not-with-a-guess). |
+| **You can run a fine-tuning pass after pruning** | **Magnitude + recovery, and skip the special training method.** On ImageNet-1k it is the strongest single-architecture option at 50% of heads: **77.57% / 75.55% INT4 after two epochs** of recovery (exp29; exp32 replicates at 77.64% / 75.43% on 3 seeds), against SAL's 76.51% / 73.95% on its own set. **Two epochs produces a better model than five and a larger pruning cost**, and both are true: 77.64% against 77.27%, but **−3.91pp** against the matched 2-epoch control where five epochs cost **−3.17pp** against its own, because the control is itself better at two epochs (81.55% vs 80.44%). Ten epochs is worse than one, **on a single seed**: that cell was not replicated, where the 1/2/3/5-epoch points are 3 seeds each. And SAL's weights are **not** a useful starting point, at a fixed head set SAL pre-training is worth **+0.05pp**. |
+| **The probe says > 30pp, and you know which heads you will remove** | **If you can fine-tune after pruning, magnitude + recovery; otherwise DropHead first, and SAL only if you measure it ahead on your model.** This is SAL's best cell and the only one where it has ever led: +1.48pp over DropHead at INT4 on ViT-B/16 (below), and **−0.67pp** on the same cell at 631M (exp28b), so the lead does not survive a change of model. If you do use SAL, keep `uniform_per_layer=True` (the default). Save `pruned_heads()` with the checkpoint and slice that set. 16.5% fewer parameters, **+56.18pp** over a standard fine-tune on that identical set and **+0.91pp** over DropHead at INT4 (ImageNet-1k, 3 seeds). Without the saved set the advantage is unrecoverable: off its own set SAL reads 34.52% against DropHead's 75.33%. The **ratio** must match too, at 33% of heads, a subset of its own set, SAL falls to 72.76%. |
+| **The probe says > 10pp and the pruning is out of your hands** | **DropHead, not SAL.** Per-step resampled head dropout: **+57.2pp** over a standard fine-tune at 50% pruning + INT4 on ViT-B/16 / ImageNet-1k, 3 seeds, and **+63.5pp** on a fixed magnitude set. 33% of heads leaves it **+0.14pp above its own dense row** and **−2.75pp against a matched dense control**, its training costs 2.90pp on its own. SAL on an arbitrary set is **42.7pp behind** it. DropHead is also the stable one: seed-to-seed sd 0.02–0.92pp against SAL's 0.50–17.55pp. |
+| **The probe says < 10pp** | **Verify before trusting this row.** On BERT-base and phi-2 both head methods landed within 0.1pp of a standard fine-tune, and on I-JEPA DropHead cost 1.1pp of clean accuracy for no gain, but BERT-base, probed at −5.15pp, loses **−4.17 to −21.68pp** one-shot at 50% of heads across four GLUE tasks, mostly outside this band, and magnitude + 2 epochs of recovery beats DropHead there on 8/8 cells. Compress, then recover, and measure on your own task. |
+| **Where your compression actually comes from** | **FFN neurons, not heads**, measured on ImageNet-1k with a matched control, **roughly five times cheaper per unit of size**: 25% of neurons costs 0.63pp at −16.4%, where 50% of heads costs 3.17pp at −16.5%. Not in this package; see [MLP neurons vs. attention heads](#mlp-neurons-vs-attention-heads). |
+| **You need 2x** | **On CPU, yes, on one backend, at batch 32, for −9.73pp. On GPU, no.** CPU: 50% of heads + 50% of FFN neurons reads **2.044x at batch 32** under torch 2.5.1 / oneMKL on an AMD EPYC 7A53 at 7 threads (three passes within 0.6 ms), and **1.952x** through ONNX Runtime 1.31.1 on the same CPU, which is *faster in absolute terms* and yet a lower ratio, because a better backend speeds the dense denominator up more than the pruned arm. At batch 1 on CPU the same arm is 1.944x. It costs **−9.725pp** against the matched 2-epoch control, −11.270pp at INT4. GPU: the highest measured speedup is **1.74x** at batch 32 and every configuration is 1.00x at batch 1, so the GPU 2x target stays withdrawn. **No configuration measured clears 2x on both backends.** |
 | **Full fine-tuning, and you prune heads** | **Measure, and prefer a recovery pass.** The GPT-2 Medium result (+2.45pp at 33% pruning on 5/5 seeds, no cost to clean accuracy) stands as measured, but it is one model on one binary task with no recovery pass, and ImageNet-1k supersedes it where the cells overlap: at a fixed head set SAL's weights are worth **+0.05pp** after recovery. If you can fine-tune after pruning, do that; the training method is close to irrelevant. |
-| **Vision transformers, pruning at ≥50%** | **Yes, and read the ImageNet-1k numbers.** SAL over its own baseline at 50% + INT4 is **+14.57pp** on 3/3 seeds of ImageNet-1k, replicating the +14.5 ± 4.3 from 15 seeds of ImageNet-100 — but on the same cell DropHead reads +57.2pp. SAL's clean-accuracy cost is **−3.93pp** (80.44 → 76.51 on its own set, at a 16.5% smaller model); the earlier "0.3–1.5pp" claim is withdrawn, and so is the **+22pp** headline published from three seeds. |
-| **Vision transformers, pruning at 33%** | **Measure first.** On ViT-B/16/ImageNet-100 the benefit is weak and inconsistent (one recurring seed below baseline), while on ViT-base/CIFAR-10 it was +14 to +20pp on 3/3 and on GPT-2 Medium +2.45pp on 5/5. Same ratio, three different answers — this is where your model and task decide. |
+| **Vision transformers, pruning at ≥50%** | **Yes, and read the ImageNet-1k numbers.** SAL over its own baseline at 50% + INT4 is **+14.57pp** on 3/3 seeds of ImageNet-1k, replicating the +14.5 ± 4.3 from 15 seeds of ImageNet-100, but on the same cell DropHead reads +57.2pp. SAL's clean-accuracy cost is **−3.93pp** (80.44 → 76.51 on its own set, at a 16.5% smaller model); the earlier "0.3–1.5pp" claim is withdrawn, and so is the **+22pp** headline published from three seeds. |
+| **Vision transformers, pruning at 33%** | **Measure first.** On ViT-B/16/ImageNet-100 the benefit is weak and inconsistent (one recurring seed below baseline), while on ViT-base/CIFAR-10 it was +14 to +20pp on 3/3 and on GPT-2 Medium +2.45pp on 5/5. Same ratio, three different answers: this is where your model and task decide. |
 | **Full fine-tuning, quantization only** | **Measure first.** INT8 gave +0.73pp on GPT-2 (4/5 seeds) and nothing on ViT; INT4 alone was a coin flip (3/5, +0.21pp). Use `RobustnessTest` on your own model before committing. |
 | **Self-supervised vision encoders** | **Yes, at 33–50% head pruning, with modest expectations.** I-JEPA ViT-H/14: +0.4 to +1.9pp, 35/36 wins over 3 seeds. No effect at 70%. DINOv2 is single-seed. |
 | **LoRA / QLoRA adapters** | **Not recommended.** Measured worse than not using SAL at all, and it costs clean accuracy. The adapters are too small to redistribute what the masking removes. |
-| **Models above ~1B** | **Measured at 631M, and DropHead wins there too.** The first attempt (exp28) collapsed *every* arm including the unmasked control — three-seed linear probe 46.07% pretrained → 15.32% control, 3.20% DropHead, 2.69% SAL — because the objective computed its target from the **same live weights it was training**, which has no fixed point. With a **frozen target encoder**, LR 5e-6, 10% warmup and cosine decay (exp28b), the control survives on 3/3 seeds and the comparison runs: at 50% head pruning DropHead is **+29.02pp** over the control against SAL's +7.89pp, at 33% **+11.88pp** against SAL's −0.22pp, and **+0.67pp on SAL's own trained-for set**. SAL also pays **12.35pp** of dense accuracy. 420.2 GPU-hours across both campaigns. See `results/lumi_v060/EXP28B_JEPA_CORRECTED.md`. |
+| **Models above ~1B** | **Measured at 631M, and DropHead wins there too.** The first attempt (exp28) collapsed *every* arm including the unmasked control: three-seed linear probe 46.07% pretrained → 15.32% control, 3.20% DropHead, 2.69% SAL, because the objective computed its target from the **same live weights it was training**, which has no fixed point. With a **frozen target encoder**, LR 5e-6, 10% warmup and cosine decay (exp28b), the control survives on 3/3 seeds and the comparison runs: at 50% head pruning DropHead is **+29.02pp** over the control against SAL's +7.89pp, at 33% **+11.88pp** against SAL's −0.22pp, and **+0.67pp on SAL's own trained-for set**. SAL also pays **12.35pp** of dense accuracy. 420.2 GPU-hours across both campaigns. See `results/lumi_v060/EXP28B_JEPA_CORRECTED.md`. |
 
 If you are on LoRA and want compression resilience, the honest answer today is
 that SAL is not the tool; use `RobustnessTest` to measure what your compression
@@ -1681,13 +1681,13 @@ Caveats: the training objective is I-JEPA-*shaped* masked prediction, applied to
 DINOv2 as well (not its self-distillation objective); DINOv2, slicing and 70%
 are single-seed. Raw numbers in `data/results/`.
 
-> **This does not scale, yet.** The attempt to reproduce it at full size —
-> I-JEPA ViT-H/14, two epochs of continued pretraining on ImageNet-1k — collapsed
+> **This does not scale, yet.** The attempt to reproduce it at full size:
+> I-JEPA ViT-H/14, two epochs of continued pretraining on ImageNet-1k: collapsed
 > **every** arm including the unmasked control: linear probe 48.6% → 16.6% for a
 > standard run, 3.0% DropHead, 2.3% SAL, with the training loss falling the whole
 > way. The probe was verified independently (±0.58pp) and `slice_heads()` agrees
-> with masking to 1e-06, so the fault is the recipe — learning rate, schedule and
-> target-encoder EMA — not the methods or the package. The results above come
+> with masking to 1e-06, so the fault is the recipe: learning rate, schedule and
+> target-encoder EMA, not the methods or the package. The results above come
 > from short runs where that recipe holds. ~181 GPU-hours, no comparison
 > obtained; see `results/lumi_v060/EXP28_JEPA_1B.md`.
 
@@ -1717,7 +1717,7 @@ features — including the full evidence trail behind the robustness claims,
 losses included. v0.5.0 shipped `CompressionPipeline`, `slice_heads()`,
 `quantize()`, and the five-seed validation above. v0.5.1 opened SAL to
 self-supervised encoders. v0.6.x added DropHead, `probe()` as the router, and
-the ImageNet-1k replication — and withdrew the 2× speedup target, which is not
+the ImageNet-1k replication, and withdrew the 2× speedup target, which is not
 reachable by magnitude pruning on a ViT-B/16 (1.74× measured, at batch 32).
 v0.7.0 is the pipeline the measurements imply, diagnose → route → compress
 → recover, and the release that put the shipped pipeline through a
@@ -1730,27 +1730,27 @@ reproduced, one did not, and the one that did not is
 A separate commercial extension, licensed and not on public PyPI. It adds, on top
 of everything above:
 
-- **MLP neuron pruning** — `MLPMasker`, `slice_mlp_neurons`. **Validated on
+- **MLP neuron pruning**: `MLPMasker`, `slice_mlp_neurons`. **Validated on
   ImageNet-1k**, three seeds, full validation split, against a matched control:
-  roughly **five times cheaper per unit of size** than head pruning — 25% of
+  roughly **five times cheaper per unit of size** than head pruning, 25% of
   neurons costs **−0.63pp** at −16.4% of parameters (1.15× at batch 32) where
   50% of heads costs −3.17pp at −16.5% (1.10×). It composes with `HeadMasker`
   for joint head+MLP compression, whose ceiling is **1.74× at −6.82pp**; note
   that at a matched −32.7%, all-MLP beats head+MLP by 1.55pp, so the joint arm's
   extra throughput is not free.
-- **`torch.compile` integration and latency benchmarking** — `benchmark_compile`
+- **`torch.compile` integration and latency benchmarking**: `benchmark_compile`
   across modes and batch sizes, with **ONNX export validated** against the eager
   model. Report per batch size: the compiled dense ViT-B/16 is 1.12× at batch 32
   and 2.2× at batch 1, where pruning alone buys nothing.
-- **Quantization-aware training** — `SALQATTrainer` and NF4 QAT, which added
+- **Quantization-aware training**: `SALQATTrainer` and NF4 QAT, which added
   +2.4pp ± 0.9 over post-hoc INT4 on ViT-B/16 (15/15 seeds).
 - **An extended `CompressionPipeline`** that wires those stages in, and
   **compliance reports** and **fleet monitoring** for deployed models.
 
-Everything documented elsewhere in this README — SAL head masking, aligned
+Everything documented elsewhere in this README: SAL head masking, aligned
 pruning with `uniform_per_layer` and `slice_heads()`, `FIScanner`,
 `PlasticityScanner`, `RobustnessTest`, `StructuralGuard`, `probe()` and
-`CompressionPipeline` — is in this package and needs nothing else.
+`CompressionPipeline`: is in this package and needs nothing else.
 
 ## Citation
 

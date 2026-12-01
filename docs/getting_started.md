@@ -3,7 +3,7 @@
 `sal-torch` is a **measured compression tool**: diagnose, route, prune,
 recover, then verify against a matched control. It also ships a structural
 **Fragility Index** (FI) diagnostic, and a training-time head-masking method
-(SAL, and DropHead since v0.7.0). All three are independent — use any one on
+(SAL, and DropHead since v0.7.0). All three are independent: use any one on
 its own.
 
 > **Read this before picking a path.** If you can fine-tune after pruning,

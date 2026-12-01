@@ -1,6 +1,6 @@
-# exp37 — does a fragility scan detect compression, and what does it detect?
+# exp37: does a fragility scan detect compression, and what does it detect?
 
-**TIER A, THREE PROBES, VALID PROBE GEOMETRY — 13 arms, 1 seed, 3 independent
+**TIER A, THREE PROBES, VALID PROBE GEOMETRY, 13 arms, 1 seed, 3 independent
 probe draws, 0.08 GPU-hours (job 23713582, `COMPLETED`, 4:31).** Data in
 `results/lumi_v060/exp37_g512/exp37_fi_compressed.json`.
 
@@ -29,15 +29,15 @@ Tier B (recovered checkpoints) is still pending exp35's saved weights.
 
 **One compression of the thirteen produces an FI signal that survives a
 re-drawn probe: Wanda unstructured at attention-50%, +15 edges on every
-draw, fifteen times its own spread.** Every other node-preserving arm —
-every SparseGPT arm, both 2:4 arms, and the INT4 round-trip — fails to
+draw, fifteen times its own spread.** Every other node-preserving arm,
+every SparseGPT arm, both 2:4 arms, and the INT4 round-trip, fails to
 reproduce.
 
 Three things make this page different from a list of deltas:
 
 1. **The earlier run's single survivor was the wrong arm.** It reported
    SparseGPT attention-50% as the one detected compression. On a valid probe
-   SparseGPT attention-50% reads +7 / +18 / −1 edges — it changes sign — and
+   SparseGPT attention-50% reads +7 / +18 / −1 edges (it changes sign), and
    **Wanda attention-50%, which that run reported as sign-stable and
    *negative*, is the arm that holds.** The two swapped places. The cause is
    the normalisation fix, not the probe geometry.
@@ -62,7 +62,7 @@ The same pretrained checkpoint, unmodified, under this run's three probes:
 | 1 | 0.066019 | 68 |
 | 2 | 0.074757 | 77 |
 
-**Spread 0.008738 — 9 edges, 12.6% of the mean.** Nothing about the model
+**Spread 0.008738: 9 edges, 12.6% of the mean.** Nothing about the model
 changed between those readings.
 
 Pooled with exp42's three draws of the same quantity on the same checkpoint at
@@ -123,7 +123,7 @@ unstructured attention-50%, whether the compressed model reads more or less
 fragile than the dense one is decided by which 512 images were drawn. No claim
 of direction can be made for either.
 
-**INT4 moves FI down.** 0, −8 and −15 edges — sign-stable in the sense that
+**INT4 moves FI down.** 0, −8 and −15 edges: sign-stable in the sense that
 no draw reads positive, but with a 15-edge spread on a 15-edge effect, so the
 magnitude is not established. The direction now **agrees with the
 certification harness**, which reads the same operation on the same checkpoint
@@ -193,7 +193,7 @@ in the table above and that is all this run supports. A control arm at 108 and
 Two conclusions are withdrawn, and the second was itself a withdrawal.
 
 > **INT4 moves the graph.** A quantization round-trip changes no parameter
-> count, no mask and no architecture, and it moves FI by +12.5% — more than
+> count, no mask and no architecture, and it moves FI by +12.5%: more than
 > four of the six sparsity arms. A fragility scan sees weight rounding.
 
 Withdrawn: that was the single-probe run, measuring every arm against a dense
@@ -206,7 +206,7 @@ not reproducible, and **negative** where that claim was positive.
 
 Withdrawn: that was the three-probe run, which was correct about the method
 and wrong about the data, because it also scanned uint8. The valid answer is
-the same shape with a different arm — **Wanda** attention-50%, not SparseGPT,
+the same shape with a different arm: **Wanda** attention-50%, not SparseGPT,
 whose valid reading changes sign.
 
 ### The defect, recorded
@@ -216,7 +216,7 @@ Both earlier runs passed a raw `(images, labels)` tuple of uint8 tensors in
 `sal.fi.extract_activation_graph` does not normalise, and `nn.Conv2d`
 **promotes uint8 instead of raising**, so the scan ran two orders of magnitude
 outside the ViT's [-1, 1] range and returned plausible numbers (dense FI
-0.132039 — roughly double the normalised reading); and `sal.fi._iter_data`
+0.132039, roughly double the normalised reading); and `sal.fi._iter_data`
 treats any iterable as a sequence of batches, so the tuple delivered all 500
 images as one batch, the label tensor being spared only because `num_samples`
 was already reached.
@@ -230,12 +230,12 @@ Both are now fixed and neither can recur silently:
   `strict_probe=True` (v0.7.0);
 - this script reproduces the dense FI reference before it measures any arm.
 
-The PHASE1 scans are unaffected — the prototype's own FI path normalises.
+The PHASE1 scans are unaffected: the prototype's own FI path normalises.
 
 **A footnote on the gate.** This run passed against the pre-recalibration band
 [0.065049, 0.082524], and probe 1 cleared its lower bound by **one edge**.
 That band was a min/max over nine draws, which is not a tolerance interval;
-exp42 then failed it on a legitimate draw. It is now [0.050, 0.100] — wide
+exp42 then failed it on a legitimate draw. It is now [0.050, 0.100]: wide
 enough never to adjudicate sampling noise, narrow enough to catch the failures
 it exists for (unnormalised uint8 at 0.132039, a 64-image probe at 0.151456),
 with a test pinning those four numbers.

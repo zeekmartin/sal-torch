@@ -1,16 +1,16 @@
-# expF + exp13 — structured selection loses, and DropHead generalises
+# expF + exp13: structured selection loses, and DropHead generalises
 
 Two questions, both now answered on 10 and 3 seeds respectively.
 
-1. **expF** — can the draw be made smarter? Two variants against plain DropHead:
+1. **expF**: can the draw be made smarter? Two variants against plain DropHead:
    `fi_drophead` (fragility-weighted draw) and `progressive` (ramping ratio).
-2. **exp13** — does DropHead's advantage survive a change of architecture and of
+2. **exp13**: does DropHead's advantage survive a change of architecture and of
    training objective? DINOv2-base (self-supervised ViT) and GPT-2 Medium
    (causal LM, Conv1D attention) against ViT-B/16's supervised setup.
 
 ---
 
-## expF — ViT-B/16 / ImageNet-100, 10 seeds, 20 head selections
+## expF: ViT-B/16 / ImageNet-100, 10 seeds, 20 head selections
 
 `fi_drophead` re-scans per-head fragility every 2 epochs and draws fragile heads
 at `2x` the base rate, resilient heads at `0.5x`, renormalised so the expected
@@ -49,23 +49,23 @@ from 0.1 to the target, resampled every step, no accumulation.
 direct, well-powered confirmation of the project's cardinal rule 1 at a scale it
 had not previously been tested: structured selection underperforms random. The
 intervals are narrow (±0.4pp), so this is not a question of power. Note that FI
-was used here as a *selector*, which is exactly the role the rule forbids — it
+was used here as a *selector*, which is exactly the role the rule forbids: it
 remains a diagnostic.
 
 **Ramping the ratio is worse than starting at full ratio.** `progressive` is the
 weakest arm at every ratio, which makes the mechanism legible: what matters is
 total exposure to the perturbation, and a ramp simply delivers less of it. That
-also explains why `fi_drophead` beats `progressive` — it is not that fragility
+also explains why `fi_drophead` beats `progressive`: it is not that fragility
 weighting helps, but that `fi_drophead` keeps DropHead's full-ratio-from-step-0
 schedule and only perturbs *which* heads get dropped.
 
 Every arm beats baseline massively (+32 to +50pp on the key cell, 10/10). The
-question expF answered is not whether per-step dropout works — Track C settled
-that — but whether it can be improved. It cannot, by either of these routes.
+question expF answered is not whether per-step dropout works (Track C settled
+that), but whether it can be improved. It cannot, by either of these routes.
 
 ---
 
-## exp13 — does it generalise across architectures?
+## exp13: does it generalise across architectures?
 
 ### DINOv2-base / ImageNet-100, 3 seeds, mask_ratio 0.3, 2 epochs
 
@@ -82,7 +82,7 @@ that — but whether it can be improved. It cannot, by either of these routes.
 | sal − baseline | +22.47pp, 3/3 | +1.42pp, 3/3 |
 
 This replicates Track C on a **second architecture and a second training
-objective** — DINOv2 is self-supervised, ViT-B/16 supervised. DropHead's clean
+objective**: DINOv2 is self-supervised, ViT-B/16 supervised. DropHead's clean
 accuracy cost is the same as SAL's (−3.25pp vs −3.75pp), so the advantage is not
 bought with clean accuracy. As in exp12, SAL scored on *random* sets still beats
 baseline (+22.5pp at 33%): the adaptation exists, it is just specific to the set
@@ -102,7 +102,7 @@ SAL trained for.
 | drophead − sal | +0.74pp, 2/3 | **+2.97pp**, 3/3 |
 | sal − baseline | +0.58pp, 2/3 | +1.36pp, 3/3 |
 
-The ordering is the same — drophead > sal > baseline — but the margins are an
+The ordering is the same (drophead > sal > baseline), but the margins are an
 order of magnitude smaller. The reason is visible in the baseline row: **GPT-2 on
 SST-2 is already robust**, retaining 84.1% at 50% head pruning, where DINOv2's
 baseline collapses to 1.55%. There is almost no headroom to win. This supports
@@ -112,14 +112,14 @@ model is not such a case. It also means **GPT-2/SST-2 is a poor benchmark for
 this family of methods**, whichever direction it points.
 
 A methodological caution about these GPT-2 numbers: the first attempt produced
-`losses [nan, nan]` on all three arms and 49.08% on every cell — 428/872, the
+`losses [nan, nan]` on all three arms and 49.08% on every cell, 428/872, the
 SST-2 majority class. Under ROCm's default SDPA path GPT-2 returns finite logits
 and corrupted gradients (grad norms of 7.7e13, 3.6e18, `inf` within 40 steps,
 against 15-140 under eager), so `clip_grad_norm_` scaled by `1/inf = 0` and the
 model never updated. The numbers above come from `attn_implementation="eager"`,
 with losses falling 0.35 → 0.15 and clean accuracy where SST-2 fine-tuning should
 land. Because only the backward pass was affected, a forward-only check of the
-masker passed — and did: masking moves GPT-2 logits by 4.2 with every head off.
+masker passed, and did: masking moves GPT-2 logits by 4.2 with every head off.
 
 ---
 
@@ -132,7 +132,7 @@ Three independent lines now agree:
 2. **It cannot be improved by choosing heads cleverly** (expF). Uniform random
    beats fragility-weighted, 0/10 seeds.
 3. **SAL's accumulate-and-hold schedule wins only on its own trained set**
-   (exp12, +2.11pp over DropHead at mask_ratio 0.5, 10/10) — and that set is not
+   (exp12, +2.11pp over DropHead at mask_ratio 0.5, 10/10), and that set is not
    uniform per layer, so `slice_heads()` cannot express it and the gain is not
    currently deployable as size or speed.
 

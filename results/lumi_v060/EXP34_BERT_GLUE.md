@@ -1,6 +1,6 @@
-# exp34 — DropHead vs magnitude + recovery on BERT-base / GLUE
+# exp34: DropHead vs magnitude + recovery on BERT-base / GLUE
 
-**COMPLETE — 3 seeds, 4 tasks, 8 pruned cells, 19.06 GPU-hours, all
+**COMPLETE: 3 seeds, 4 tasks, 8 pruned cells, 19.06 GPU-hours, all
 `COMPLETED 0:0`.** Data in `exp34_s{42,123,456}/exp34_bert_glue.json`.
 
 **`bert-base-uncased` on SST-2, MRPC, QNLI and MNLI**, 3 seeds, GLUE validation
@@ -14,7 +14,7 @@ recovery 2 epochs (exp29). Script `experiments/exp34_bert_glue.py`.
 it is not a resilience failure: **DropHead's resilience replicates on BERT on
 8/8 cells**, costing 4.6x to 10.9x less accuracy per head removed than
 magnitude does one-shot. What sinks it is that **it pays for that resilience in
-dense accuracy** — up to −12.58pp on MRPC — and a recovery pass repairs
+dense accuracy**: up to −12.58pp on MRPC, and a recovery pass repairs
 magnitude's damage more cheaply than anything repairs DropHead's.
 
 So the probe's `< 10pp → skip head training` prediction for BERT is **not** what
@@ -30,7 +30,7 @@ of the routing table from ViT-B/16**: a 5.15pp probe drop against 62.21, which
 routes to `skip_heads`. Two things follow that are worth measuring rather than
 asserting:
 
-1. If the probe is right, **neither head method should buy much on BERT** — the
+1. If the probe is right, **neither head method should buy much on BERT**: the
    `< 10pp → skip head training` row predicts exactly that. Confirming it would
    be the first direct test of the router's *negative* prediction, which is the
    half nobody has checked.
@@ -43,7 +43,7 @@ do nothing on text" from "head methods do nothing on *this* task".
 ## The dense control gates the run
 
 Each task is fine-tuned dense first and checked against the published
-`bert-base-uncased` reference — SST-2 92-93, MRPC ~88, QNLI ~91, MNLI ~84
+`bert-base-uncased` reference: SST-2 92-93, MRPC ~88, QNLI ~91, MNLI ~84
 matched. If the control lands more than `--control-tolerance` (default 2.5pp)
 below it, **the run aborts before the head arms**, because their gains are
 measured against that control. This is the exp28 lesson wired in from the
@@ -58,8 +58,8 @@ what the head arms are scored against.
 Every head arm is scored against **the task's own dense fine-tune**, and the
 fine-tuning gain is reported separately from the pruning cost
 (`CONTROL_CONVENTION.md`). On GLUE there is no "pretrained checkpoint
-accuracy" to drift toward — an unfine-tuned `bert-base-uncased` scores at
-chance on these tasks — so the trap takes a different form here: **the two head
+accuracy" to drift toward (an unfine-tuned `bert-base-uncased` scores at
+chance on these tasks), so the trap takes a different form here: **the two head
 arms are matched to the control but not to each other.** DropHead pays 3 masked
 epochs; magnitude + recovery pays 3 dense + 2 recovery. A table that puts them
 side by side without that column is comparing a 3-epoch method to a 5-epoch
@@ -69,12 +69,12 @@ one, so every arm carries its epoch count.
 
 Per task, per ratio (33% and 50% of heads):
 
-1. **dense fine-tune**, 3 epochs — the matched control.
+1. **dense fine-tune**, 3 epochs: the matched control.
 2. **DropHead** at that ratio, 3 epochs, then sliced to the **magnitude** set.
 3. **magnitude + recovery**: slice the same set, then fine-tune 2 epochs.
 
 Both head arms are scored on the **same head set**, so neither faces a
-perturbation the other did not — exp27's protocol.
+perturbation the other did not: exp27's protocol.
 
 ## Results
 
@@ -88,7 +88,7 @@ perturbation the other did not — exp27's protocol.
 | MNLI-m | 84.0 | 84.54% | 84.47% | 84.43% | **84.48%** | +0.48pp |
 
 MRPC also reads **F1 88.54%** against the 88.0 reference on seed 42. Its
-accuracy spread across seeds is 3.19pp — by far the widest here, and expected on
+accuracy spread across seeds is 3.19pp, by far the widest here, and expected on
 3 668 training examples; the other three span 0.11-0.40pp.
 
 ### Every arm against its matched control
@@ -111,7 +111,7 @@ recovered. Epoch counts differ and the column says so.
 **8 cells, 8 wins for magnitude + recovery**, and the margin grows with the
 ratio on 4/4 tasks except MRPC, where it is enormous at both.
 
-### DropHead's resilience is intact — it is the dense cost that sinks it
+### DropHead's resilience is intact: it is the dense cost that sinks it
 
 The table above compares two models that started from different places, so it
 does not say whether DropHead's masking worked. Scoring each method's damage

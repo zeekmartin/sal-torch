@@ -1,4 +1,4 @@
-# v0.6.0 Phase 1 — ROCm / MI250X validation on LUMI
+# v0.6.0 Phase 1: ROCm / MI250X validation on LUMI
 
 Goal: confirm every sal-torch code path that the v0.6.0 experiments depend on
 produces the same numbers on AMD Instinct MI250X (ROCm 6.2) that it produced on
@@ -17,7 +17,7 @@ PyTorch 2.5.1+rocm6.2, sal-torch 0.5.1.
 | exp03 | 4-arm SAL/QAT training, ViT-B/16 | 23315871 | 2:52 | QAT backend `torch.ao` (native) |
 | exp03b | INT4 + P50+I4 compression path | 23315977 | 4:19 | all 6 configs compute |
 
-## exp01 — the reproduction that matters
+## exp01: the reproduction that matters
 
 Probe held identical to the run behind the published figures
 (`scripts/jepa_scan_results.json`): 256 CIFAR-10 test images, batch 8, encoder
@@ -38,10 +38,10 @@ ROCm reproduces the structural diagnostics to within float noise.
 DINOv2-base (new baseline, no published figure): FI = 0.0650, 1 immune /
 3 buffer / 8 critical, 0 elastic / 6 saturated / 6 hub, mean routing 0.665.
 
-Peak GPU memory: **7.0 GB** for ViT-H/14 at batch 8 — a 64 GB GCD has very
+Peak GPU memory: **7.0 GB** for ViT-H/14 at batch 8, a 64 GB GCD has very
 large headroom for Phase 2.
 
-## exp02 / exp03 / exp03b — path validation
+## exp02 / exp03 / exp03b: path validation
 
 Smoke-scale accuracies are meaningless by construction (100–200 images,
 1 epoch) and are not quoted. What these gates establish:
@@ -66,7 +66,7 @@ The environment was not in fact ready; three things had to be fixed.
    was 1.24.4, so `import datasets` raised. scipy 1.10.1 and pandas 1.5.3 are
    numpy-1.x builds, so upgrading numpy was not an option. Pinned
    `pyarrow==16.1.0` + `datasets==3.1.0` instead.
-2. **I-JEPA cannot load on transformers 4.46.0** — `IJepaModel` landed in 4.47.
+2. **I-JEPA cannot load on transformers 4.46.0**: `IJepaModel` landed in 4.47.
    Rather than disturb the tested environment, a second env
    `.venv-tf47` carries transformers 4.47.1 and reuses the existing
    ROCm torch via a `.pth` pointing at `.venv`'s and Cray's site-packages.
@@ -79,7 +79,7 @@ Both environments were verified to import numpy/scipy/pandas/datasets/pyarrow/
 torch/transformers/sal/timm/torchvision at the intended versions.
 
 The `sal` installed on LUMI is byte-identical to this repo's `sal/` once CRLF
-is normalised — the initial md5 mismatch was purely Windows line endings.
+is normalised: the initial md5 mismatch was purely Windows line endings.
 
 ## Operational notes for LUMI
 

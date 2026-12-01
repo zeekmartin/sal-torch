@@ -1,6 +1,6 @@
-# exp33 — SparseGPT / Wanda against DropHead and magnitude
+# exp33: SparseGPT / Wanda against DropHead and magnitude
 
-**COMPLETE — 48 unstructured runs + 12 at 2:4, 3 seeds, 60.05 GPU-hours, all
+**COMPLETE, 48 unstructured runs + 12 at 2:4, 3 seeds, 60.05 GPU-hours, all
 `COMPLETED 0:0`.** Data in `exp33_s{42,123,456}/exp33_sparse.json` (the
 8-config unstructured grid) and `exp33_nm_s{42,123,456}/exp33_sparse.json`
 (2:4). The ROCm check and the equivalence test are recorded below.
@@ -15,7 +15,7 @@ pruning cores in `experiments/exp33_sparse_core.py`.
 **At a matched count of removed parameters, unstructured sparsity plus two
 epochs of mask-preserving recovery is free, and structured head pruning costs
 3.91pp.** All eight unstructured cells land within **±0.22pp** of their matched
-2-epoch dense control, against a control seed spread of 0.21pp — level with
+2-epoch dense control, against a control seed spread of 0.21pp: level with
 dense, on 3 seeds, with the mask verified intact. 2:4 sits between them at
 −0.46 / −0.55pp.
 
@@ -44,7 +44,7 @@ obvious figure to reach for is exp25's **20.33%** at aligned-P50, and it is the
 wrong one twice over: it is SAL's head set rather than the magnitude set, and
 it is sliced from the **five-epoch** baseline (80.44%) where this experiment's
 one-shot rows are sliced from the pretrained checkpoint. Using it mixed a
-selection rule and five epochs into a zero-epoch comparison — the error
+selection rule and five epochs into a zero-epoch comparison: the error
 `CONTROL_CONVENTION.md` exists to prevent, caught by the pre-report audit.
 Incidentally the correctly matched number is **worse** for structured pruning,
 not better: magnitude at P50 one-shot (9.56%) falls further than a random or
@@ -58,7 +58,7 @@ attention-P33), ties at attention-P50 (−0.06pp), and wins by **+2.35pp** at
 ## Why
 
 Every baseline this project has measured head methods against is **structured**
-— magnitude head pruning, with and without recovery. The strongest published
+: magnitude head pruning, with and without recovery. The strongest published
 one-shot pruners are **unstructured**: SparseGPT (ICML 2023) and Wanda (ICLR
 2024). At a matched count of removed parameters, do they beat training-time
 head masking? If they do, the routing table needs another row.
@@ -68,11 +68,11 @@ head masking? If they do, the routing table needs another row.
 Both algorithms are **vendored**, not imported, so nothing third-party runs on
 the allocation and the code we ship is reviewable here:
 
-- **SparseGPT** — https://github.com/IST-DASLab/sparsegpt, **Apache-2.0**
-- **Wanda** — https://github.com/locuslab/wanda, **MIT**, © 2023 CMU Locus Lab
+- **SparseGPT**, https://github.com/IST-DASLab/sparsegpt, **Apache-2.0**
+- **Wanda**, https://github.com/locuslab/wanda, **MIT**, © 2023 CMU Locus Lab
 
 `tests/test_exp33_sparse_equivalence.py` compares both against the upstream
-code at layer level — same layer, same calibration batch. **Result: identical
+code at layer level: same layer, same calibration batch. **Result: identical
 masks, weights agreeing to 1e-5 (SparseGPT) and 1e-6 (Wanda), and matching
 Hessian / activation-norm accumulation.** Six invariant tests run in CI; the
 two comparison tests need `SAL_SPARSE_REFS` pointing at clones of the two
@@ -86,7 +86,7 @@ the check.
 
 ## ROCm compatibility: PASS
 
-Neither reference needs a custom CUDA kernel — the whole pruning path is torch
+Neither reference needs a custom CUDA kernel: the whole pruning path is torch
 ops. The only CUDA-specific line in either core is an unconditional
 `torch.cuda.synchronize()` at the end of SparseGPT's `fasterprune`, a barrier
 rather than arithmetic, which works on ROCm because torch maps `torch.cuda`
@@ -112,8 +112,8 @@ Every pruned arm is scored against **the dense control trained for the same
 number of epochs**, never against the pretrained checkpoint, and the two
 effects are reported separately:
 
-- **fine-tuning gain** = dense control − pretrained — what the epochs bought.
-- **pruning cost** = arm − matched dense control — what the compression cost.
+- **fine-tuning gain** = dense control − pretrained: what the epochs bought.
+- **pruning cost** = arm − matched dense control: what the compression cost.
 
 The checkpoint is not a control: an arm that was fine-tuned has had epochs the
 checkpoint never had, so scoring against it reports the sum of the two and can
@@ -126,7 +126,7 @@ ImageNet-1k:
 
 | dense control | top-1 | INT4 | seeds | fine-tuning gain |
 |---|---|---|---|---|
-| 0 ep — pretrained | 78.44% | 77.23% | deterministic | — |
+| 0 ep: pretrained | 78.44% | 77.23% | deterministic | — |
 | **2 ep** | **81.554%** | **80.273%** | 3, sd 0.11 | **+3.11pp** |
 | 5 ep | 80.44% | 79.01% | 3, sd 0.05 | +2.00pp |
 
@@ -144,8 +144,8 @@ row in the final table names its own epoch count for exactly this reason.
 | `whole` | every encoder linear layer, attention and MLP; classifier excluded | the same **absolute** parameter count, which at the 50%-of-heads equivalent is 16.35% of the model and so a much lower per-layer sparsity |
 
 Each cell is scored **one-shot** and **after 2 epochs of recovery** (exp29).
-The three seeds vary **which 128 training images calibrate** — the only
-stochastic input the one-shot arms have — and, for the recovery arms, the data
+The three seeds vary **which 128 training images calibrate** (the only
+stochastic input the one-shot arms have), and, for the recovery arms, the data
 order.
 
 ## Two traps this experiment has to avoid
@@ -175,7 +175,7 @@ across different training costs without the difference being visible.
 ### Why this matters: the 72.54% is not what it looks like
 
 `EXP27_DROPHEAD.md`'s **72.54%** is DropHead **without any post-pruning
-recovery** — the model is trained with per-step resampled masking for 5
+recovery**: the model is trained with per-step resampled masking for 5
 epochs, then the P50 magnitude head set is removed and it is scored as-is. Put
 beside a one-shot sparse arm it looks like a fair fight (neither had a recovery
 pass) and beside `magnitude + 2 ep` it does not (one had recovery, the other
@@ -183,7 +183,7 @@ did not, and DropHead paid 5 epochs of training the other never paid).
 
 So the table carries **both DropHead rows**. The recovery counterpart is
 already measured: exp24's arm 4, `DropHead -> magnitude + recovery`, reads
-**77.06% / 75.13% INT4** at P50 — which is **−0.21pp against plain
+**77.06% / 75.13% INT4** at P50, which is **−0.21pp against plain
 magnitude + recovery** from the pretrained checkpoint, i.e. DropHead's weights
 buy nothing as a pre-conditioner, the finding exp24 was run to establish.
 
@@ -218,7 +218,7 @@ matched parameter counts.
 **The trap this closes, concretely.** Wanda attention-P33 plus 2 epochs reads
 **81.60%** on seed 42. Against the 5-epoch control (80.556%) that is +1.04pp
 and reads as "unstructured sparsity beats dense". Against its own matched
-2-epoch control (seed 42: 81.676%) it is **−0.08pp** — level with dense, which
+2-epoch control (seed 42: 81.676%) it is **−0.08pp**, level with dense, which
 is a strong result for a method that removes 9.3M parameters, and a different
 claim entirely. The one-shot cell of the same arm reads 78.43% against the
 pretrained 78.44%, i.e. **free at zero epochs**, and that is the row the
@@ -226,13 +226,13 @@ pretrained control belongs to.
 
 ### The three speedup entries are three different claims
 
-- **1.10x** — measured, at batch 32, for removing 50% of heads (exp26). At
+- **1.10x**, measured, at batch 32, for removing 50% of heads (exp26). At
   batch 1 every arm on this model is 1.00x, so the batch size is part of the
   claim.
-- **none by construction** — the unstructured arms mask weights instead of
+- **none by construction**: the unstructured arms mask weights instead of
   removing them, so a dense kernel does identical arithmetic. This is not an
   unmeasured quantity; it is zero, and saying "n/a" would understate it.
-- **unmeasurable here** — 2:4 *can* be accelerated, by NVIDIA sparse tensor
+- **unmeasurable here**, 2:4 *can* be accelerated, by NVIDIA sparse tensor
   cores on Ampere or newer with a kernel that exploits the pattern. LUMI is
   MI250X and ROCm has no equivalent path, so **this campaign cannot put a
   number on it**. Reporting it as "none" would be wrong, and reporting a number
@@ -241,7 +241,7 @@ pretrained control belongs to.
 ## The 2:4 arm
 
 SparseGPT and Wanda, **attention projections only**, one-shot and + 2 epochs,
-3 seeds — 12 runs, **~13 GPU-h**. 2:4 is inherently 50% sparse, so it has no
+3 seeds: 12 runs, **~13 GPU-h**. 2:4 is inherently 50% sparse, so it has no
 ratio of its own and lands against the P50 rows by construction.
 
 Both cores take the references' own n:m path: the mask is built per group of 4
@@ -258,7 +258,7 @@ four weights are zero. **13 tests pass.**
 12 runs, 11.71 GPU-hours, jobs `23672190/91/92`, all `COMPLETED 0:0`. Data in
 `exp33_nm_s{42,123,456}/exp33_sparse.json`. 14 155 776 of 28 311 552 attention
 parameters zeroed, **zero fraction exactly 0.5000** and **sparsity drift exactly
-0.0 with `mask_preserved` true on 6/6 recovery runs** — the mask survived
+0.0 with `mask_preserved` true on 6/6 recovery runs**: the mask survived
 fine-tuning, so these cells are what they are labelled.
 
 | arm | epochs | seed 42 | seed 123 | seed 456 | mean | vs matched control |
@@ -270,13 +270,13 @@ fine-tuning, so these cells are what they are labelled.
 
 INT4 means: 71.188 / 73.919 one-shot, 79.729 / 79.779 recovered (−0.54 and
 −0.49pp against the 2-epoch control's 80.273%). Seed spreads are 0.15pp and
-below on every cell — the calibration sample is not a meaningful noise source
+below on every cell: the calibration sample is not a meaningful noise source
 here, unlike the training seed in the SAL campaigns.
 
 **SparseGPT's one-shot lead over Wanda is real and then it evaporates.**
-+2.35pp at zero epochs — the error compensation earning its keep under the
++2.35pp at zero epochs, the error compensation earning its keep under the
 tighter 2:4 constraint, where the two are within 0.1pp at unstructured
-sparsity — and **+0.10pp after two epochs of recovery**, which is inside the
+sparsity, and **+0.10pp after two epochs of recovery**, which is inside the
 seed spread. If recovery is affordable the choice between them does not matter;
 if it is not, SparseGPT is worth 2.35pp.
 
@@ -326,8 +326,8 @@ are sparse, which is the claim the gradient hook exists to make true.
 | Wanda | whole | 0.1667 | 16.35% | **78.377%** | **−0.06pp** | 77.253% | +0.03pp |
 | SparseGPT | whole | 0.1667 | 16.35% | 78.359% | −0.08pp | 76.963% | −0.26pp |
 
-Seed spreads are **0.02 to 0.25pp** on every cell. The calibration sample —
-which 128 training images build the Hessian or the activation norms — is not a
+Seed spreads are **0.02 to 0.25pp** on every cell. The calibration sample,
+which 128 training images build the Hessian or the activation norms: is not a
 meaningful noise source on this model, unlike the training seed in the SAL
 campaigns, where one row spanned 30pp.
 
@@ -354,7 +354,7 @@ Scored **within seed** against each seed's own 2-epoch dense control (81.676 /
 
 **Eight cells, every one inside ±0.22pp, against a control whose own three
 seeds span 0.21pp.** Four read positive. The honest statement is not "sparsity
-helps" — it is that **at these ratios, unstructured sparsity plus two epochs is
+helps": it is that **at these ratios, unstructured sparsity plus two epochs is
 indistinguishable from dense on this model and this dataset**, and the four
 positive signs are the measurement floor, not an effect.
 
@@ -379,7 +379,7 @@ same way on 4/4 pairings, and it is the opposite of the FP32 ordering, where
 
 SparseGPT pays for a Hessian, a Cholesky inverse and a sequential column loop;
 Wanda needs one activation-norm pass. **On this model, at unstructured
-sparsity, that buys nothing** — Wanda is ahead one-shot on 3 of 4 scope/ratio
+sparsity, that buys nothing**: Wanda is ahead one-shot on 3 of 4 scope/ratio
 pairings and the two are within 0.09pp after recovery everywhere. SparseGPT's
 advantage appears only under the 2:4 constraint (+2.35pp one-shot), which is
 the reading that makes mechanistic sense: error compensation matters when the
@@ -390,7 +390,7 @@ mask is forced to a pattern the weights did not choose.
 - **The routing table needs a row, and it is not the one the experiment was
   designed to find.** The question was whether one-shot unstructured pruners
   beat training-time head masking. At matched parameter count they do, by
-  3.7pp, and they need no masked training — but they deliver **no speedup on
+  3.7pp, and they need no masked training, but they deliver **no speedup on
   any hardware available here**, and the model is the same size in memory. So
   the row is conditional on the deployment target, not on accuracy.
 - **Structured head pruning's 3.91pp is the price of the structure.** The same
@@ -401,13 +401,13 @@ mask is forced to a pattern the weights did not choose.
 - **DropHead's default is not threatened on its own ground.** `README.md`'s
   routing is about deployments that need the model *faster or smaller*, and
   nothing here produces either. But for a deployment that only needs the
-  parameter count down — memory-mapped weights, sparse storage, a future
-  kernel — two epochs of Wanda + mask-preserving recovery is a cheaper and
+  parameter count down (memory-mapped weights, sparse storage, a future
+  kernel) two epochs of Wanda + mask-preserving recovery is a cheaper and
   better-behaved path than masked training, and it does not commit to a head
   set at training time.
 - **The 2:4 middle ground is real but unpriceable here.** It costs ~0.5pp, 8x
   less than structured pruning, and it is the only unstructured-family pattern
-  with a hardware path at all — just not on this machine.
+  with a hardware path at all: just not on this machine.
 
 ## Caveats
 
@@ -418,7 +418,7 @@ mask is forced to a pattern the weights did not choose.
 - **One model, one dataset, two ratios.** Every figure here is ViT-B/16 on
   ImageNet-1k. Nothing tests whether "unstructured is free after 2 epochs"
   holds at 70% sparsity, on a decoder, or on a task with less data to recover
-  with — and exp34's MRPC is a direct warning that recovery budgets do not
+  with, and exp34's MRPC is a direct warning that recovery budgets do not
   transfer to small datasets.
 - **The 2-epoch recovery is itself a choice**, made by exp29 and re-measured by
   exp32. The costs here are costs *at 2 epochs*; exp32 showed that moving to 5

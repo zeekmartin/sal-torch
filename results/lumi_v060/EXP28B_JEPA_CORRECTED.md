@@ -1,15 +1,15 @@
-# exp28b — I-JEPA ViT-H/14 on ImageNet-1k with a frozen target encoder
+# exp28b: I-JEPA ViT-H/14 on ImageNet-1k with a frozen target encoder
 
 `experiments/exp28b_jepa_corrected.py`, `.venv-tf47` (transformers 4.47.1),
 torch 2.5.1+rocm6.2, one MI250X GCD per job. **223.6 GPU-hours**
 (74.2-74.9 per seed plus an 11-minute gate); the full 1B campaign,
 exp28 + exp28b, is **420.2 GPU-hours**.
 
-This is the corrected re-run of [exp28](EXP28_JEPA_1B.md), whose every arm —
-including the unmasked control — lost most of its representation quality and
+This is the corrected re-run of [exp28](EXP28_JEPA_1B.md), whose every arm,
+including the unmasked control: lost most of its representation quality and
 which therefore measured nothing about either method. **Two things are settled
 here.** The recipe fix holds: the control arm now survives two full epochs on
-3/3 seeds. And with a sound control, the method comparison runs — **DropHead
+3/3 seeds. And with a sound control, the method comparison runs: **DropHead
 beats SAL on every cell of the table, on 3/3 seeds, including the one head set
 SAL itself trained for.**
 
@@ -43,7 +43,7 @@ in masking:
 
 | arm | masking | `prune_events` |
 |---|---|---|
-| `baseline` (printed as `control`) | none — **this is the gated arm** | — |
+| `baseline` (printed as `control`) | none: **this is the gated arm** | — |
 | `sal` | accumulate-and-hold, 256 of 512 heads, uniform per layer (8/layer) | 256 |
 | `drophead` | same 50% quota, mask resampled every step | 0 |
 
@@ -51,7 +51,7 @@ Three training seeds (42, 123, 456), all three trained, scored and reported.
 Accuracy is `sal.evaluation.linear_probe` on **frozen features**: I-JEPA is
 self-supervised and has no 1000-class head, so this is **not** ImageNet top-1
 and is **not comparable with exp23-27**. The probe is fitted on 5000 images for
-1000 classes — 5 per class — and validated on 2500.
+1000 classes (5 per class), and validated on 2500.
 
 Jobs, all `COMPLETED 0:0`:
 
@@ -64,7 +64,7 @@ Jobs, all `COMPLETED 0:0`:
 Gate `23539958` (11:00). Measurements in `results/lumi_v060/jepa1b_corr/`,
 `jepa1b_corr_s123/`, `jepa1b_corr_s456/` and `jepa1b_corr_gate/`.
 
-## 1. The control survives — the recipe fix is confirmed
+## 1. The control survives: the recipe fix is confirmed
 
 The baseline arm probes itself after every epoch against a reference it measures
 rather than assumes, and writes a pass/fail sentinel. It passed **3/3**:
@@ -86,7 +86,7 @@ Two readings of this table matter for anything built on it:
   variance of the probe: the *same untrained checkpoint* reads 48.60 / 48.56 /
   41.04% in the three eval jobs. Compare within a seed, never across. This is
   why `original` carries an sd of 4.35 below while `control-trained` carries
-  0.64 — the latter is one architecture scored three times by three probe fits,
+  0.64: the latter is one architecture scored three times by three probe fits,
   the former is the same weights scored by the same three fits.
 - **The gate is worth keeping.** exp28's smoke jobs (90s) and its 1:22:53 gate
   both passed while the real runs were destroying the model. A probe of the
@@ -158,7 +158,7 @@ per-seed JSON.
 ### What the numbers say
 
 - **SAL has no remaining advantage, including on its own set.** The aligned row
-  was SAL's last defensible niche — the deployment whose head set is fixed at
+  was SAL's last defensible niche: the deployment whose head set is fixed at
   training time. On that set DropHead reads **44.19%** against SAL's
   **43.52%**, and wins on **3/3 seeds**. The margin is small (+0.67pp) and the
   honest statement is a tie rather than a rout, but a tie is enough: DropHead
@@ -172,11 +172,11 @@ per-seed JSON.
 - **SAL pays 12.35pp of dense accuracy** (3/3 seeds) and never earns it back:
   its best cell, its own aligned set, is **5.11pp below the control's dense
   row**. DropHead's aligned row is 4.44pp below it, and DropHead's P50 row is
-  **1.14pp** below its own dense row — pruning half the heads is close to free
+  **1.14pp** below its own dense row: pruning half the heads is close to free
   for DropHead, as it was on ViT-B/16 in exp27.
 - **Pruning *helps* SAL's own checkpoint.** `sal@aligned` is **+7.24pp above
   `sal-trained`**: SAL trained with those 256 heads masked, so running it dense
-  is off-distribution for it. Its dense row is not its operating point —
+  is off-distribution for it. Its dense row is not its operating point:
   the same correction exp25 made for ViT-B/16.
 - **Head selection matters far less than the training method.** Magnitude
   selection beats random for the control (+3.75pp at 33%) and for SAL, and makes
@@ -211,7 +211,7 @@ room to specialise. It changes the margin, not the recommendation.
   Absolute levels are not comparable with exp23-27; only within-table
   comparisons are meaningful.
 - **Compare within a seed.** The same pretrained checkpoint reads 48.60 /
-  48.56 / 41.04% across the three eval jobs — 7.56pp of cross-job probe spread.
+  48.56 / 41.04% across the three eval jobs: 7.56pp of cross-job probe spread.
   Every delta quoted above is computed inside a seed for that reason.
 - **Two epochs, not convergence.** Both arms are still moving at epoch 2;
   nothing here says where they end up.
@@ -232,6 +232,6 @@ room to specialise. It changes the margin, not the recommendation.
   three seeds the largest relative difference against masking is **2.1e-04**.
 - SAL's losses *rise* between epoch 1 and 2 (0.2656 → 0.2997 on seed 42) while
   the control's fall (0.2461 → 0.2133). With a frozen target that is
-  interpretable — SAL is removing heads as it trains, so the objective gets
-  harder — unlike exp28, where falling losses coexisted with collapsing
+  interpretable (SAL is removing heads as it trains, so the objective gets
+  harder) unlike exp28, where falling losses coexisted with collapsing
   features.

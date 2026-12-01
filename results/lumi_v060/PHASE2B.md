@@ -1,9 +1,9 @@
-# Track A2 / A3 — the number with an error bar, and where SAL stops working
+# Track A2 / A3: the number with an error bar, and where SAL stops working
 
 All runs here use **20 random head selections** per cell (A1 showed 3 is far too
 few) on ViT-B/16 / ImageNet-100, 20k train / 5k val, 5 epochs.
 
-## A2 — fifteen seeds
+## A2: fifteen seeds
 
 Ten new training seeds added to A1's five, all at `mask_ratio=0.3`.
 
@@ -25,7 +25,7 @@ at ~31% top-1 and stays there.
 
 This is the number to publish: **+14.5pp [12.4, 16.7]**, not +22pp.
 
-## A3 — the dose-response, and the regime where SAL hurts
+## A3: the dose-response, and the regime where SAL hurts
 
 `mask_ratio` swept over {0.1, 0.2, 0.3, 0.4, 0.5} on three seeds: 123 (strong),
 137 (weak), 2024 (the one that looked harmful).
@@ -43,7 +43,7 @@ Two things fall out of this table.
 **1. There is a clean monotonic dose-response, and 0.3 is not the right
 default.** At P50+I4 the gain rises steadily with the training mask ratio, from
 +6.2pp at 0.1 to +20.8pp at 0.5. The best cells are the ones where the training
-mask ratio *matches the test-time prune ratio* — `mask_ratio=0.5` evaluated at
+mask ratio *matches the test-time prune ratio*: `mask_ratio=0.5` evaluated at
 Prune50%. A monotone dose-response across five levels is much stronger evidence
 that the mechanism is real than any single cell, and it says the shipped default
 of 0.3 is leaving most of the effect on the table when the deployment target is
@@ -87,7 +87,7 @@ So the honest statement of scope is:
   first real data for the per-architecture ratio table, and it suggests the
   rule "train at the ratio you intend to deploy at".
 - **Document the Prune33% limitation.** This is a genuine boundary of the
-  method, reproducible at 20 selections, not an estimator artefact — unlike the
+  method, reproducible at 20 selections, not an estimator artefact: unlike the
   P50+I4 claim in PHASE2.md that A1 retracted.
 - Both findings came from 13.4 GPU-hours. Neither needed a larger model or a
   larger dataset, which argues for finishing the characterisation at this scale

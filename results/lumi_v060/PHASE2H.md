@@ -1,4 +1,4 @@
-# exp17 — the fragility score does not predict the compression regime. The baseline's own collapse does.
+# exp17: the fragility score does not predict the compression regime. The baseline's own collapse does.
 
 The hypothesis under test was that **FI, read off a pretrained model before any
 training, tells apart the two regimes** seen so far: ViT-B/16 (FI 0.066)
@@ -43,8 +43,8 @@ comparison and is directly comparable.
 ViT-B/16 (0.066); it loses **5.15pp** where ViT-B/16 loses 62.
 
 **At the robust end, DINOv2-large.** FI 0.0062 ranks it 25x more robust than
-DeiT-small; it collapses to **0.96%** from 95.07% clean — chance on a 100-class
-task — the worst collapse in the series, 0/3 seeds, CI [−95.87, −92.16].
+DeiT-small; it collapses to **0.96%** from 95.07% clean (chance on a 100-class
+task), the worst collapse in the series, 0/3 seeds, CI [−95.87, −92.16].
 
 **DINOv2-large is the decisive one, and BERT-base is weaker than it looks.**
 SST-2's majority class is 50.9%, so BERT *cannot* drop more than about 40pp; its
@@ -54,14 +54,14 @@ move; both readings are confounded with the floor and neither alone would refute
 anything.
 
 DINOv2-large carries no such excuse. **Same dataset, same 100 classes, same 1%
-chance level, same protocol and the same 3 seeds as DeiT-small** — and FI orders
+chance level, same protocol and the same 3 seeds as DeiT-small**, and FI orders
 the two 25x apart in the direction opposite to what happens.
 
 ## 2. Parameter count does not rescue it
 
-The confound flagged before the runs — FI and model size are nearly
+The confound flagged before the runs (FI and model size are nearly
 rank-identical across these models, so a correlation with FI would also be one
-with size — dissolved, but not in FI's favour. Ordered by parameters the drops
+with size) dissolved, but not in FI's favour. Ordered by parameters the drops
 run **−76.30, −62.21, −5.15, −94.02, −18.85, −4.43**: no monotonicity at all.
 Neither quantity predicts the regime. Size is not a fallback explanation.
 
@@ -85,17 +85,17 @@ specialisation is worth over DropHead; where nothing collapses, the two arms are
 indistinguishable** (+0.08pp and +0.11pp).
 
 This relationship is **not mechanically induced**. `base drop` is built from the
-baseline arm alone and `sal−dh` contains no baseline term at all — they share no
+baseline arm alone and `sal−dh` contains no baseline term at all: they share no
 measurement, unlike `sal gain`, which does.
 
 The practical reading, which is what this series was for:
 
 | what you measure first | what it implies |
 |---|---|
-| Prune your fine-tuned model and it **collapses** (tens of points) | SAL, trained on the set you will deploy, is worth a lot — up to +31pp over DropHead here |
+| Prune your fine-tuned model and it **collapses** (tens of points) | SAL, trained on the set you will deploy, is worth a lot: up to +31pp over DropHead here |
 | Prune it and it **holds** (a few points) | SAL and DropHead are interchangeable, and neither buys much; compress without either |
 
-The signal costs one evaluation sweep of a model you have already trained — no
+The signal costs one evaluation sweep of a model you have already trained, no
 second training run, and no FI scan. It is strictly cheaper than the hypothesis
 it replaces.
 
@@ -116,7 +116,7 @@ what makes it expensive:
 baseline. "+90pp over the baseline" on DINOv2-large is really "half the heads
 removed for 3.75pp", which is the better result and the smaller number.
 DeiT-small is the cautionary case: +68.20pp over its baseline, and still 15.10pp
-below simply not compressing — at 21.7M the model has nothing spare to reorganise
+below simply not compressing, at 21.7M the model has nothing spare to reorganise
 with.
 
 **Two arms in this table are too damaged to quote.** DropHead on DINOv2-large
@@ -126,11 +126,11 @@ of DropHead. The same caution applies more mildly to SAL on DeiT-small.
 
 ## 5. The selection component does not generalise either
 
-`PHASE2G.md` found that on I-JEPA part of SAL's advantage was **selection** — the
+`PHASE2G.md` found that on I-JEPA part of SAL's advantage was **selection**: the
 control scored +5.17pp on SAL's set, so the set was intrinsically easier. Across
 six models the control cell has no consistent sign: **−7.00, +0.98, −5.14, −0.10,
 +5.17, +0.76**. DINOv2-large in particular is **−0.10pp, CI [−0.45, +0.25], 1/3**
-— adaptation with no selection at all, cleanly, on the model where SAL gains
+: adaptation with no selection at all, cleanly, on the model where SAL gains
 most.
 
 So I-JEPA's selection term is specific to I-JEPA, not a property of
@@ -151,7 +151,7 @@ right and should not be widened.
 - **The drop↔margin relationship as a law.** Six points, two inversions, two
   modalities, one pruning ratio, one GPU. It is a usable triage heuristic on this
   evidence, not a calibrated predictor; nothing here gives a threshold.
-- **That FI is useless.** This refutes one specific use — predicting the pruning
+- **That FI is useless.** This refutes one specific use: predicting the pruning
   regime from a pretrained checkpoint. FI was never a head selector here (every
   set in this experiment is a uniform random draw) and its other documented uses
   are untouched by this result.

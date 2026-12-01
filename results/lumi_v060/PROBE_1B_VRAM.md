@@ -1,4 +1,4 @@
-# Probe — I-JEPA ViT-H/14 batch size on one MI250X GCD (gates 1b)
+# Probe: I-JEPA ViT-H/14 batch size on one MI250X GCD (gates 1b)
 
 `experiments/probe_jepa_vram.py`, job `23499252`, `COMPLETED 0:0` in **4:31**
 (0.08 GPU-hours). `.venv-tf47` (transformers 4.47.1), torch 2.5.1+rocm6.2.
@@ -29,7 +29,7 @@ which is the check that the step actually ran.
 
 `run_jepa_sal._VRAM_BATCH = [(70, 32), (38, 16), (20, 8), (0, 4)]` requires
 ≥70 GB for batch 32. An MI250X GCD reports **68.7 GB**, which falls through to
-the 38 GB bucket, so the script would have chosen **batch 16** — using 16% of
+the 38 GB bucket, so the script would have chosen **batch 16**: using 16% of
 the card. The comment above that table ("the optimizer alone wants ~10GB before
 a single activation is stored") is accurate: weights+grads+moments are 10.98 GB
 at batch 16. The thresholds are simply pessimistic about activations.
@@ -41,7 +41,7 @@ extrapolate to ~48 GB and probably fit, but see below for why it is not worth it
 **1b must pass `--batch-size 64` explicitly**, or be run after the table is
 corrected. Leaving it to the default silently quadruples the step count.
 
-### 2. Batch size buys almost no throughput — 45.7 vs 42.1 img/s, 8%
+### 2. Batch size buys almost no throughput: 45.7 vs 42.1 img/s, 8%
 
 ViT-H/14 at 224 is already compute-saturated at batch 16 on this GCD. So the
 VRAM headroom is **not** a 4x speedup; it is 8%, plus fewer optimizer steps and
@@ -57,7 +57,7 @@ throughput and not by batch size.
 |---|---|---|---|---|
 | SAL + control + DropHead, 3 seeds | 9 | 140.2 h | ~5–9 h | **~145–150 GPU-h** |
 
-That fits inside the 160 GPU-hours approved, with the DropHead arm included —
+That fits inside the 160 GPU-hours approved, with the DropHead arm included,
 but with little margin. Dropping to one seed would cost ~50 GPU-hours and, on
 exp26's evidence (sd 0.06–0.14pp across three seeds), would lose very little.
 
@@ -72,12 +72,12 @@ path, which is 6x what ViT-H/14 needs, so the loader will not be the constraint.
   the throughput excludes data loading.
 - **SAL's `HeadMasker` is not installed.** It is a forward pre-hook that zeroes
   slices of an activation that already exists and allocates only the mask
-  vectors, so its cost is negligible — but it is not zero and it is not
+  vectors, so its cost is negligible, but it is not zero and it is not
   measured here.
 - `peak` is `max_memory_allocated`; `reserved` is the allocator's larger
   reservation, which is what has to fit alongside fragmentation. At batch 64 the
   gap is 2.4 GB.
-- Step 1 at batch 64 took **84.52 s** against 1.40 s for step 2 — that is
+- Step 1 at batch 64 took **84.52 s** against 1.40 s for step 2: that is
   MIOpen compiling the patch-embedding convolution, as documented in
   `CLAUDE.md`'s MIOpen note. Only the steady-state step feeds the estimate.
 - One GCD, one model, one image size. A second GCD on the same MI250X package

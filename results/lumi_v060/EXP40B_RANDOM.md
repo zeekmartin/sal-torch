@@ -1,4 +1,4 @@
-# exp40 / exp40b — random head selection against magnitude, at a matched control
+# exp40 / exp40b: random head selection against magnitude, at a matched control
 
 **ViT-B/16, ImageNet-1k** (`evanarlian/imagenet_1k_resized_256`, full 50 000-image
 validation split), **3 seeds** (42, 123, 456), 2 epochs of recovery after pruning,
@@ -6,7 +6,7 @@ uniform per-layer quota on both sides. 6 jobs, **17.5 GPU-hours**
 (exp40 2:00:10 / 2:02:04 / 1:58:18 at P50; exp40b 3:39:24 / 3:40:43 / 4:11:07 at
 P25 and P33). Training and recovery under bfloat16 autocast; scoring under
 float16 autocast; INT4 is `quantize_weights(model, 4)`, fp32 rounding then
-fp16-autocast scoring — a simulated round-trip, not a 4-bit kernel.
+fp16-autocast scoring: a simulated round-trip, not a 4-bit kernel.
 
 Sources: `exp40_random_s{42,123,456}/exp29_recovery.json` (P50),
 `exp40b_random_s{42,123,456}/exp29_recovery.json` (P25, P33). The magnitude
@@ -32,8 +32,8 @@ way:
 
 | ratio | random cost | magnitude cost | random − magnitude | separated on 3/3 seeds? |
 |---|---|---|---|---|
-| 25% | **−1.195pp** | −1.30pp | +0.101pp | no — the ranges overlap |
-| 33% | **−1.702pp** | −1.93pp | +0.226pp | no — the ranges overlap |
+| 25% | **−1.195pp** | −1.30pp | +0.101pp | no: the ranges overlap |
+| 33% | **−1.702pp** | −1.93pp | +0.226pp | no: the ranges overlap |
 | 50% | **−2.738pp** | −3.91pp | **+1.174pp** | **yes** |
 | 25%, INT4 | −1.485pp | −1.53pp | +0.044pp | no |
 | 33%, INT4 | −1.995pp | −2.27pp | +0.275pp | no |
@@ -41,7 +41,7 @@ way:
 
 The P50 row is the one that carries a claim. Random's **worst** seed (78.668%)
 is 0.858pp above magnitude's **best** (77.81%), so the two sets of three do not
-overlap at all — six runs, a clean separation, and 1.17pp is four times the
+overlap at all: six runs, a clean separation, and 1.17pp is four times the
 0.274pp spread of random's own seeds. At INT4 the gap widens to 1.595pp, which
 also means **random selection is the more INT4-robust of the two at this ratio**,
 not merely the more accurate one.
@@ -59,7 +59,7 @@ For magnitude, selection is deterministic given the checkpoint: the seed moves
 only the data order, so its three seeds sample **three data orders**. For random,
 the seed also draws the head set, so its three seeds sample **three head sets
 and three data orders**. Random's spread therefore contains a source of
-variance magnitude's does not — and random still wins at P50 on 3/3. The
+variance magnitude's does not, and random still wins at P50 on 3/3. The
 asymmetry works against the result being reported, so it is not a reason to
 discount it; it is a reason the two spreads are not directly comparable to each
 other.
@@ -82,8 +82,8 @@ The spread is the thing to notice. **Which heads are removed moves one-shot
 accuracy by 15–18pp and the recovered accuracy by 0.25–0.55pp.** Two epochs of
 recovery absorb almost all of the selection difference: the head set matters
 enormously to the pruned model and very little to the model that is then
-fine-tuned. That is the same shape as exp24's finding — the recovery fine-tune
-is worth up to 68pp while the training-time method is worth +0.05pp — now
+fine-tuned. That is the same shape as exp24's finding: the recovery fine-tune
+is worth up to 68pp while the training-time method is worth +0.05pp: now
 measured for *selection* rather than for training method. **If no post-pruning
 fine-tune is available, selection is a 15pp decision; if one is, it is a
 0.3pp decision.**
@@ -112,7 +112,7 @@ way, which is why cardinal rule 1 reads as it does.
   assumed to transfer to text.
 - **One recovery budget.** Two epochs, which `EXP29_RECOVERY_EPOCHS.md` shows is
   the peak of this recipe on this dataset. The selection gap at 5 epochs, or at
-  zero, is not measured — except for the one-shot column above, where it is
+  zero, is not measured: except for the one-shot column above, where it is
   far larger.
 - **Heads only.** The FFN equivalent is `EXP44_RANDOM_FFN.md`, and it does not
   come out the same way: no criterion dominates there.
