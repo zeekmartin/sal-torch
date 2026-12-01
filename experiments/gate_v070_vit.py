@@ -357,7 +357,7 @@ def run_cell(model, eval_data, train_data, *, strategy, seed, pruning,
     save("compress")
     log("  one-shot: %.4f" % out["one_shot_accuracy"])
 
-    pipe.recover(train_data, control=control, **rec_kwargs)
+    pipe.recover(train_data, control=control, **rec_kwargs, recipe="vision_archived")
     report = pipe.validate()
     out["stages"] = [{"name": s.name, "accuracy": s.accuracy,
                       "size_mb": s.size_mb, "detail": s.detail,

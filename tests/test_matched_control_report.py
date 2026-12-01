@@ -135,7 +135,7 @@ def test_the_pipeline_carries_the_control_into_the_report():
     pipe.compress(pruning=0.25, quantization=None)
     control = RecoveryControl(pipe.original_accuracy, epochs=1, metric="loss",
                               seeds=3)
-    pipe.recover(data, domain="same as eval", epochs=1, control=control)
+    pipe.recover(data, domain="same as eval", epochs=1, control=control, recipe="vision_archived")
     r = pipe.validate()
     assert r.control is control
     assert r.budget_matched is True
@@ -149,7 +149,7 @@ def test_the_pipeline_without_a_control_says_so(tmp_path):
     data = _data()
     pipe = CompressionPipeline(TinyModel(), data, metric="loss", batch_size=4)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(data, domain="same as eval", epochs=1)
+    pipe.recover(data, domain="same as eval", epochs=1, recipe="vision_archived")
     r = pipe.validate()
     assert r.pruning_cost is None
     assert r.NO_CONTROL in r.cost_statement

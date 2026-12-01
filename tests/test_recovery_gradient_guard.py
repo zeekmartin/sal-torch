@@ -19,9 +19,18 @@ import pytest
 import torch
 import torch.nn as nn
 
-from sal.recovery import (GRADIENT_NORM_BOUND, RecoveryError,
+from sal.recovery import (GRADIENT_NORM_BOUND,
+                          GRADIENT_NORM_OBSERVED_EXPLOSION_MIN,
+                          GRADIENT_NORM_OBSERVED_HEALTHY_MAX, RecoveryError,
                           check_gradient_norm, describe_attention,
                           recover_model)
+
+#: `_Exploder`'s pre-clip norm is linear in `scale`: measured 1.47e13 at
+#: 1e13 and 1.47e9 at 1e9. The first is past the bound and the second lands
+#: in the interval nothing has been observed in, which is what makes the two
+#: regions testable through the loop rather than only through the guard.
+PAST_THE_BOUND = 1e13
+UNOBSERVED = 1e9
 
 
 def _data(n=4, bs=2, sl=8, vocab=16):
@@ -69,15 +78,34 @@ class _Exploder(nn.Module):
 
 
 # ------------------------------------------------------------- the bound
-def test_the_bound_is_between_the_measured_healthy_and_failing_norms():
-    """1e4 is a measurement, not a taste: 20x the worst healthy, 1e10 under
-    the failure."""
-    assert GRADIENT_NORM_BOUND == pytest.approx(1.0e4)
-    healthy_worst = 610.4        # SDPA, fp32, probe job 23937845
-    failing = 6.93e14            # SDPA, bf16 autocast, same batches
-    assert healthy_worst < GRADIENT_NORM_BOUND < failing
-    assert GRADIENT_NORM_BOUND / healthy_worst > 10
-    assert failing / GRADIENT_NORM_BOUND > 1e9
+def test_the_bound_sits_in_the_gap_rather_than_beside_one_edge_of_it():
+    """This asserted 1e4, and 1e4 was the defect.
+
+    It was derived from healthy maxima of 498.7 and 610.4 measured on a
+    DENSE 1.5B decoder over fifteen steps, which is not the
+    pruned-large-model case. Measured since, on runs that each verifiably
+    learned: 3496.7 at 1.5B with 50% of heads masked, and 6283 to 7993 at 7B
+    with 25 to 50% of FFN neurons masked while recovering 4.2 to 9.2 nats.
+    The old bound was within a factor of 2.9 of the first of those and
+    refused two thirds of one such sweep.
+
+    So the bound is 1e10 and the test is the same test: it still has to sit
+    between the two measured populations, and now it has several orders of
+    margin on each side instead of a factor of twenty on one.
+    """
+    assert GRADIENT_NORM_BOUND == pytest.approx(1.0e10)
+    assert GRADIENT_NORM_OBSERVED_HEALTHY_MAX == pytest.approx(7.993e3)
+    assert GRADIENT_NORM_OBSERVED_EXPLOSION_MIN == pytest.approx(6.93e14)
+    assert (GRADIENT_NORM_OBSERVED_HEALTHY_MAX < GRADIENT_NORM_BOUND
+            < GRADIENT_NORM_OBSERVED_EXPLOSION_MIN)
+    assert GRADIENT_NORM_BOUND / GRADIENT_NORM_OBSERVED_HEALTHY_MAX > 1e5
+    assert GRADIENT_NORM_OBSERVED_EXPLOSION_MIN / GRADIENT_NORM_BOUND > 1e4
+
+
+@pytest.mark.parametrize("norm", [3496.7, 6283.0, 7993.0])
+def test_every_peak_from_a_run_that_learned_now_passes(norm):
+    """The three the old bound would have refused or nearly refused."""
+    check_gradient_norm(norm, 0, _Exploder(), torch.bfloat16)
 
 
 # ---------------------------------------------------------- the guard alone
@@ -127,7 +155,7 @@ def test_describe_attention_says_so_when_the_config_is_silent():
 # ------------------------------------------------- the guard inside the loop
 def test_recover_model_stops_on_the_first_exploded_step():
     """Executed end to end: a real gradient, a real loop, a real refusal."""
-    model = _Exploder(scale=1e7)
+    model = _Exploder(scale=PAST_THE_BOUND)
     with pytest.raises(RecoveryError) as exc:
         recover_model(model, _data(), epochs=1, lr=1e-4, batch_size=2,
                       domain="same as eval", preserve_sparsity=False)
@@ -153,7 +181,7 @@ def test_the_same_model_trains_normally_without_the_explosion():
 
 def test_a_caller_who_knows_better_can_raise_the_bound():
     """`domain="generic"` sets the precedent: proceed knowingly, not blindly."""
-    model = _Exploder(scale=1e7)
+    model = _Exploder(scale=PAST_THE_BOUND)
     rec = recover_model(model, _data(), epochs=1, lr=1e-12, batch_size=2,
                         domain="same as eval", preserve_sparsity=False,
                         grad_norm_bound=float("inf"))
@@ -186,7 +214,7 @@ def test_the_guard_fires_with_no_clipping_at_all():
     clipping is asked for, which still returns the true norm, so the guard
     has the number either way.
     """
-    model = _Exploder(scale=1e7)
+    model = _Exploder(scale=PAST_THE_BOUND)
     with pytest.raises(RecoveryError) as exc:
         recover_model(model, _data(), epochs=1, lr=1e-4, batch_size=2,
                       domain="same as eval", preserve_sparsity=False,
@@ -194,6 +222,41 @@ def test_the_guard_fires_with_no_clipping_at_all():
     msg = str(exc.value)
     assert "BEFORE clipping" in msg
     assert int(re.search(r"step (\d+)", msg).group(1)) == 0
+
+
+def test_the_unobserved_interval_reports_and_the_run_finishes():
+    """The third region, end to end.
+
+    A norm above the worst healthy observation and below the bound is one
+    nothing has been measured in, in either direction. Stopping there would
+    refuse runs that succeed, which is exactly what 1e4 did; passing
+    silently would help nobody whose large pruned model does not recover. So
+    the run continues and the record carries the count and the steps.
+    """
+    model = _Exploder(scale=UNOBSERVED)
+    rec = recover_model(model, _data(), epochs=1, lr=1e-12, batch_size=2,
+                        domain="same as eval", preserve_sparsity=False)
+    assert rec["steps"] == 4
+    assert rec["grad_norm_max"] > GRADIENT_NORM_OBSERVED_HEALTHY_MAX
+    assert rec["grad_norm_max"] < GRADIENT_NORM_BOUND
+    assert rec["grad_norm_unobserved_steps"] == 4
+    assert rec["grad_norm_unobserved"][0]["step"] == 0
+    assert rec["grad_norm_observed_healthy_max"] == pytest.approx(7.993e3)
+
+
+def test_the_unobserved_report_names_both_populations(caplog):
+    """A report a reader cannot act on is not a report."""
+    import logging
+    model = _Exploder(scale=UNOBSERVED)
+    with caplog.at_level(logging.WARNING, logger="sal.recovery"):
+        recover_model(model, _data(), epochs=1, lr=1e-12, batch_size=2,
+                      domain="same as eval", preserve_sparsity=False)
+    assert "7993" in caplog.text
+    assert "6.93e+14" in caplog.text
+    assert "previous bound of 1e4" in caplog.text
+    # Once per run, not once per step: four steps are all above the healthy
+    # maximum and a line each would bury the result.
+    assert caplog.text.count("nothing is known about this interval") == 1
 
 
 def test_the_bound_clears_every_archived_recovery():
@@ -209,5 +272,8 @@ def test_the_bound_clears_every_archived_recovery():
     archived = [46.81, 83.54, 128.3, 223.0, 612.3, 992.6]
     assert max(archived) < GRADIENT_NORM_BOUND
     assert GRADIENT_NORM_BOUND / max(archived) > 10
+    # And every one of them is below the worst norm from a run that learned,
+    # so none of them is even in the interval that now reports.
+    assert max(archived) < GRADIENT_NORM_OBSERVED_HEALTHY_MAX
     for norm in archived:
         check_gradient_norm(norm, 0, _Exploder(), torch.bfloat16)

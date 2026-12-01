@@ -1,191 +1,333 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0]: not yet tagged
 
-### The gradient-norm sanity bound stops healthy recovery of heavily pruned large models
+**The theme is one sentence: the package can now do what the papers say it
+does.** Every item below is something this project measured and published
+that the shipped package could not do, could not do correctly, or described
+wrongly. The nominal v0.8.0 theme was edge-deployment export; that is
+deferred, because a release whose own headline figures are unreachable from
+its API is not ready to be exported anywhere.
 
-`recover()` raises on the first pre-clip gradient norm past
-`GRADIENT_NORM_BOUND`, which is `1.0e4`. The guard itself is right -- a
-campaign once ran 1221 steps at norms of 1e15, finished, and returned a
-populated record for a model that had not learned -- but **its value is
-derived from observations that do not cover the pruned-large-model case**,
-and the docstring says so: the healthy maxima behind it, 498.7 and 610.4,
-were both measured on a **dense 1.5B decoder run for 15 steps**.
+The gap that framed the scope: **the two largest findings this project
+publishes are feed-forward rows, and the package had no FFN neuron pruning at
+all.** `CompressionPipeline.compress()` reached attention heads and
+quantization only, so the cells behind "FFN neurons are the cheaper structure"
+and "Wanda beats magnitude on FFN neurons" were produced by research drivers
+and could not be reproduced from the package by anyone.
 
-Measured since, on runs that each **verifiably learned** (evaluation loss
-after training lower than before, by a pre-registered margin):
+### Breaking
 
-- a 1.5B decoder with 50% of its attention heads masked peaks at
-  **3 496.7** -- within a factor of 2.9 of the bound;
-- a **7B** decoder with 25-50% of its FFN neurons masked peaks at
-  **6 283 to 7 993**, while recovering **4.2 to 9.2 nats** of evaluation
-  loss.
+- **`recover()` and `recover_model()` have no default learning rate.** It was
+  `5e-5`, the archived **vision** backbone rate, applied to every model at
+  every scale. On a 7B decoder that rate, with the shipped
+  `max_grad_norm=1.0` and the shipped `warmup_cosine` schedule, drove a
+  recovery whose evaluation loss went from **2.19 to 6.79 nats** mid-run and
+  only partly came back; the same recipe at 1e-5 trained normally. It was also
+  silent in a way the other knobs are not: a caller who passed no `lr`
+  inherited a rate five times the measured one while `max_grad_norm`,
+  `schedule` and `warmup_ratio` all inherited correctly, so the run looked
+  compliant in every record it wrote.
 
-The peak scales with model width and with how much was removed, so the
-larger and more heavily pruned the model, the likelier `recover()` is to
-stop a run that would have succeeded. Two thirds of one such sweep were
-refused this way, each dying after a handful of steps.
+  Pass `lr=` explicitly, or name a measured recipe:
 
-**v0.8.0 item: a bound that separates explosions from large healthy
-gradients, with the derivation documented.** The measured populations are
-far apart -- every healthy observation to date sits at or below ~8e3 and
-every measured explosion at or above ~7e14, about **eleven orders of
-magnitude** with nothing in between -- so a bound can be placed with
-several orders of margin on each side instead of a factor of twenty on one
-side only. The fix should also:
+  - `recipe="decoder_1_over_width"` computes it from the model's own hidden
+    size, anchored at **1.0e-5 at hidden 1536**, the only width in that family
+    a probe validated, and scaled by `1536 / hidden`. The two rates it
+    produces at larger widths are the two that ran:
+    **4.285714285714286e-06** at hidden 3584 and **3.75e-06** at hidden 4096.
+    The record carries `lr_probed_at_this_width`, which is `False` for the
+    second of those, because it was DECLARED from the rule and never probed,
+    and the run warns as well as records.
+  - `recipe="vision_archived"` is the flat **5.0e-5** with the head at 20x,
+    the recipe every published vision recovery figure was measured under.
 
-- keep the non-finite case an unconditional stop, which is separate from
-  any threshold;
-- **report** rather than stop in the interval where nothing has been
-  observed, since replacing one premature stop with another would not help
-  the user whose large pruned model recovers fine;
-- state the derivation and its sources next to the constant, so the value
-  can be checked rather than trusted. A threshold is a published claim.
+  **The two do not meet**: at hidden 768 the decoder rule gives 2.0e-5 and the
+  vision recipe gives 5.0e-5, so no single curve passes through both. That is
+  why the default was removed rather than retuned. Omit both and the error
+  names what each would have given **for this model**, so the value can be
+  read off the message. A default that is wrong at one scale and silent at
+  every scale is worse than no default.
 
-**And the escape hatch is not reachable from the pipeline.**
-`sal.recovery.recover_model()` takes `grad_norm_bound=`, so a caller using
-that function directly can raise the bound knowingly. But
-`CompressionPipeline.recover()` -- the documented path, the one the
-diagnose-route-prune-recover narrative is built on -- does not accept it
-and does not forward it. A user who meets this stop through the pipeline
-has **no supported way past it**, which is part of the same v0.8.0 item.
+- **`GRADIENT_NORM_BOUND` is `1e10`, was `1e4`.** The bound now sits in the
+  gap between the two measured populations rather than beside one edge of it:
+  every gradient norm observed on a run that **verifiably learned** (an
+  evaluation loss after training lower than before, by a pre-registered
+  margin) is at or below **7 993**, and every one observed on a run that
+  learned nothing is at or above **6.93e14**. Eleven orders of magnitude, with
+  nothing in between.
 
-Until it is fixed, the workaround is to call `sal.recovery.recover_model()`
-directly with a bound chosen from data: `grad_norm_max` is recorded on
-every run, so the decision does not have to be guessed.
+  The old value came from healthy maxima of 498.7 and 610.4 measured on a
+  **dense 1.5B decoder over fifteen steps**, which is not the
+  pruned-large-model case. Measured since: a 1.5B decoder at 50% of heads
+  masked peaks at **3 496.7**, a factor of 2.9 below the old bound, and a 7B
+  decoder at 25 to 50% of FFN neurons masked peaks at **6 283 to 7 993** while
+  recovering 4.2 to 9.2 nats. Two thirds of one such sweep were refused.
 
+  Three regions now, and they are different because the evidence is
+  different: past the bound recovery **raises**; between 7 993 and the bound
+  nothing has been observed in either direction, so recovery **reports and
+  continues** and the record carries the count and the offending steps; a
+  **non-finite** norm is an unconditional stop at any bound. Replacing one
+  premature stop with another would not have helped the user whose large
+  pruned model recovers fine.
 
-### Two gaps in `CompressionPipeline`, found by driving it end to end
+- **`quantize(backend="auto")` no longer falls through to `torch.ao`.**
+  Dynamic INT8 was "always available with torch", so the documented call
+  resolved to it on any machine without bitsandbytes, which is most of them.
+  Measured on a 1.5B decoder it costs **+2.8469 nats and +150.84 perplexity**
+  against **+0.0045** for the new simulated group-128 INT8 on the same model
+  and the same split: a default several hundred times worse than its sibling
+  on the model class this package is positioned for. `backend="torch_ao"`
+  still runs, still shrinks the model, and now logs that figure when it does.
 
-Both were found by using the documented public API on a decoder, not by a
-unit test, and neither revises a published figure. What they mean is that the
-pipeline cannot express something the package already supports or already
-requires. Both are **v0.8.0 items**.
+- **A report no longer says "1.0x smaller" about a model nothing was removed
+  from.** `size_ratio` reading 1.0 for a masked model was not wrong; printing
+  it as a compression was. `CompressionReport.summary` now takes its size
+  sentence from `size_claim`, which refuses one when every stage masked.
 
-- **The pipeline cannot produce the matched control its own cost convention
-  requires.** `recover()` raises `recover() repairs what compress() damaged,
-  so it runs after it`, so it refuses to fine-tune a model that was never
-  compressed. Meanwhile `recover(control=...)` **accepts** a control to
-  compare against, and every pruning cost this project publishes is measured
-  as the arm minus a dense control trained for the **same** budget on the
-  **same** data. So a user following the documented convention has to leave
-  the pipeline to produce half of the comparison, and the two halves of one
-  cost come from two code paths. **v0.8.0: a documented way to train a
-  matched dense control through the same object.**
+### Added
 
-- **`quantize(method="int4")` has no backend outside CUDA plus
-  bitsandbytes, and the simulated round-trip the published INT4 figures rest
-  on is not in the package.** `available_backends("int4")` returns an empty
-  list wherever bitsandbytes NF4 is unavailable, `torch.ao` has no int4
-  dynamic path, and the documented example `quantize(model, method="int4")`
-  therefore raises. Meanwhile every INT4 accuracy this project publishes was
-  produced by a per-channel fake-quantize round-trip that lives in a
-  repository script, which the results pages describe as "a simulated
-  per-channel quantize/dequantize round-trip". A user cannot reproduce the
-  published INT4 column with the shipped API. **v0.8.0: ship that round-trip
-  as a documented backend that names itself a simulation**, so the column is
-  reproducible from the package.
+- **FFN neuron selection: `sal.prune_ffn_neurons`**, with
+  `select_ffn_neurons`, `mask_ffn_neurons`, `ffn_blocks` and `ffn_report`, and
+  `compress(ffn=0.25, ffn_criterion="wanda")` on the pipeline.
 
-- **The default calibration path runs with gradients enabled.**
-  `sparsity.prune_model` routes on `group_size`: the grouped helper it
-  delegates to carries `@torch.no_grad()`, and the fall-through loop does
-  not. That loop is what runs when `group_size` is absent, which is the
-  default of both `prune_unstructured` and `prune_2of4`, so the calibration
-  forward builds the autograd graph and retains every activation it never
-  uses. Verified by executing it: a model whose `forward` records the grad
-  state reports `grad_enabled=True` and an output with a `grad_fn`. On a
-  decoder this is gigabytes during a pass that needs none. **v0.8.0: the
-  same decorator on both paths.**
+  `criterion="wanda"` is the default and the reason is measured. Loss cost
+  against the matched dense control at 25% of FFN neurons, three seeds each:
 
-- **An evaluation does not chunk its batch, so a decoder measurement holds
-  logits proportional to the whole batch.** With `metric="loss"` at batch 4
-  and sequence 2048 over a 152 064-token vocabulary, one fp32 copy of the
-  logits is **4.64 GiB**, and cross-entropy needs more than one. A caller
-  gets no warning and no bound; the pipeline passes its own `batch_size`
-  straight through. **v0.8.0: chunk the measurement over the batch, or refuse
-  a batch whose logits would exceed a stated bound and say what to pass.**
+  | model | Wanda | magnitude | difference |
+  |---|---|---|---|
+  | 1.5B decoder | +0.2126 nats | +0.9097 nats | 0.6971 |
+  | 7B decoder | +0.1763 nats | +0.6426 nats | 0.4663 |
+  | a second 7B decoder | +0.1275 nats | +0.4116 nats | 0.2841 |
 
-- **Reports do not distinguish masked parameters from removed ones.** A
-  masked head and a sliced head cost the same accuracy and nothing like the
-  same bytes, and `size_ratio` reads 1.0 for a masked model with no
-  indication that the compression was notional. **v0.8.0: a report states
-  which it was, and refuses to present a size or speed figure for a model
-  whose parameters were only zeroed.**
+  Wanda is cheaper on all three, and the margin **narrows** with scale rather
+  than widening. Read that trend with care: the three models were recovered at
+  three different learning rates by the 1/width rule above, so part of the
+  narrowing could be the rate.
 
-- **The checkpointing contract is left to the caller and failing it is
-  silent.** Reentrant checkpointing cuts the gradient to a parameter inside a
-  block when no input to that block requires grad, which is every
-  frozen-base configuration. `use_reentrant=False` and
-  `enable_input_require_grads()` are applied together because they fail
-  differently, and getting it wrong produces a gradient of exactly 0.0 with a
-  loss curve that still moves: 1220 of 1220 steps on three arms of one
-  measured run. **v0.8.0: apply both when checkpointing is enabled on a model
-  with frozen parameters, and raise on a trainable parameter whose gradient is
-  exactly zero for a whole epoch**, which is the zero-gradient half of the
-  guard v0.7.1 shipped for an absurd one.
+  On a ViT the ordering between magnitude and **random** runs the other way
+  and inverts under recovery: magnitude costs 0.869pp where random costs
+  1.397pp after two epochs (7 seeds, disjoint ranges), but random is 1.91pp
+  **better** one-shot, so a one-shot benchmark picks the wrong default.
+  `criterion="random"` ships as the control arm that measurement needs.
+  Nothing here claims one criterion covers both structures: for attention
+  heads random beats magnitude by 1.174pp at 50%, and for FFN neurons
+  magnitude beats random.
 
-- **Nothing makes a seed reach data sampling.** `torch.manual_seed(seed)`
-  followed by no draw is a dead input, and no part of the package notices. A
-  measured campaign produced **55 cells over ten seeds that were
-  bit-identical**, and a paired 95% interval over them had a standard
-  deviation of exactly zero. `recover()` already reshuffles per epoch from
-  its seed, which is right; what is missing is a documented contract and a
-  guard. **v0.8.0: two seeds that produce byte-identical training data are an
-  error, not a coincidence.**
+  **This path zeroes and does not slice, and it refuses to say otherwise.**
+  Every record carries `removed=False`, `size_change_mb=0.0` and a speedup of
+  "none by construction". A neuron is an output unit of the expansion and an
+  input column of the contraction, and zeroing the contraction's column
+  removes that neuron's contribution exactly, because the contraction's output
+  is `sum_j W[:, j] * h_j`; the tensors keep their shapes and a dense kernel
+  does the same arithmetic. `params_zeroed_notional` is what physically
+  removing those neurons **would** take out, counted over the contraction and
+  every expansion feeding it, and it is named notional for the whole of its
+  life. **Size and speed gains need physical slicing, which is part of the
+  commercial extension and not of this package.** What is here is the quality
+  measurement, which is what the published figures are.
 
-- **Eager attention is not selected automatically where SDPA is unsafe.**
-  Under SDPA with bfloat16 autocast on MI250X, a decoder returns finite
-  logits and corrupted gradients: measured pre-clip norms of 7.7e13, 3.6e18
-  and `inf` inside 40 steps against 15 to 140 under eager, after which
-  gradient clipping scales every step by `1/inf = 0` and nothing is learned.
-  A forward-only check passes. **v0.8.0: detect the combination at load and
-  either select eager or refuse with the measurement**, rather than leaving
-  it to release notes.
+  Block discovery is **shape-based**, not name-templated: one or more Linear
+  layers that widen the hidden size and exactly one that narrows it back. A
+  gated block with two expansions feeding one contraction is one block, and
+  both expansions are reported, because slicing means slicing all three
+  tensors together.
 
-- **Latency is reported as a mean.** The first step of a measured loop on
-  this hardware includes kernel compilation: **58.4 s against a 1.913 s
-  median**, a factor of thirty, so a five-step mean of 13.2 s is not a number
-  about anything. **v0.8.0: report a median with the first observation
-  excluded and the count stated.**
+- **A simulated group-wise quantization backend, `backend="simulated"`**, so
+  `method="int4"` has a backend outside CUDA plus bitsandbytes for the first
+  time. Until now `available_backends("int4")` returned an empty list wherever
+  NF4 was unavailable, `torch.ao` had no int4 path, and the documented example
+  `quantize(model, method="int4")` raised **on the hardware every INT4 figure
+  this project publishes was measured on**.
 
-- **Head slicing cannot reach a grouped-query model, so neither can
-  `compress(slice_heads=True)`.** `slice_heads` refuses a GQA model, and the
-  refusal is **right**: removing query heads without removing whole KV groups
-  would corrupt the query-to-group mapping and return a model that runs and
-  is wrong. The consequence is that the pipeline's head-slicing path cannot
-  run on a modern decoder at all, since GQA is now the norm there, and the
-  only available mode is `slice_heads=False`, which masks and therefore
-  changes neither size nor speed. A user who wants a genuinely smaller
-  decoder has no path through the pipeline. **v0.8.0: slice whole KV groups,
-  so a GQA model can be pruned at group granularity, or state the limit in
-  `compress()`'s own error rather than leaving it to `slicing`.**
+  `group_size=128` by default, the group GPTQ, AWQ and the llama.cpp Q4 family
+  use. It is not a refinement: INT4 costs **+0.2247 nats at group 128**
+  against **+0.5539 per output channel** on a 1.5B decoder, which is the
+  difference between a usable 4-bit model and an unusable one.
+  `group_size=None` is one group per row and is **bit-identical** to the
+  per-channel round-trip the earlier published column used, asserted at
+  `atol=0.0` rather than by inspection, so the two rows differ in one
+  parameter and are a grouping comparison.
 
-- **`compress()` cannot reach every pruning method the package exports.**
-  `prune_unstructured` and `prune_2of4` are public API, exported from `sal`
-  and listed in `__all__`, and `compress()` takes head pruning and
-  quantization only. So unstructured and 2:4 sparsity cannot be driven
-  through the pipeline at all, and a measurement of them is not a measurement
-  of the shipped pipeline. **v0.8.0: `compress()` reaches every pruning
-  method `sal` exports, or the pipeline states which it does not reach and
-  why.**
+  It names itself a simulation in its own record: the weights are rounded onto
+  the grid and dequantized straight back, so it measures the cost of the
+  rounding, buys **no bytes and no speed**, and says so. It is also
+  round-to-nearest with **no calibration**, so read these costs as an upper
+  bound on the damage a bit width does rather than as the best available at
+  that width. `fake_quantize_weight_grouped()` and `group_report()` are public;
+  the report counts the scales the format would store, which is the real cost
+  of grouping.
 
-- **Recovery clips gradients with the single-device helper, which is the
-  wrong one for a sharded model.** `recover_model` calls
-  `torch.nn.utils.clip_grad_norm_`. When a model's parameters are sharded
-  across devices, each device holds only a slice of every gradient, so that
-  function returns the norm of the slice it can see rather than the model's
-  norm, and each device then scales its own slice by its own factor. The
-  resulting step is not clipped to `max_norm`: it is scaled unevenly
-  according to how the parameters happened to be divided. Nothing raises, and
-  the norm that gets recorded looks plausible. PyTorch's own sharded wrapper
-  ships a replacement method and its documentation says to use that one
-  instead under any sharded strategy, so this is the library's stated
-  contract rather than an inference. **A single-device user cannot hit it**,
-  which is every user the published figures cover, and it is silent for
-  anyone who shards. Found by reading the installed library while preparing a
-  multi-device run, at no compute cost. **v0.8.0: detect a sharded model and
-  clip through the method that reduces across devices first, or refuse to
-  clip and say why.**
+- **`CompressionPipeline.matched_control()`**, and `recover(control_run=True)`.
+  The pipeline can now train the matched dense control that every pruning cost
+  in this project is measured against, **through the same `recover_model` the
+  arm goes through**, so both halves of one cost come from one code path.
+  `recover()` used to refuse an uncompressed model outright while
+  `recover(control=...)` accepted a control, which meant a user following the
+  documented convention had to leave the pipeline to produce half the
+  comparison. The refusal now names the way through. An unmatched budget is
+  still refused: `CONTROL_CONVENTION` compares at the same budget and the same
+  seed, or it says the cost is not isolated.
+
+- **`compress()` reaches `prune_unstructured` and `prune_2of4`**, through
+  `unstructured=`, `two_of_four=`, `sparsity_method=` and `sparsity_scope=`.
+  Both were public API, exported from `sal` and listed in `__all__`, and
+  neither was drivable through the pipeline, so a measurement of either was
+  not a measurement of the shipped pipeline. The 2:4 stage keeps its own
+  label: its speedup is **unmeasurable on this hardware, which is not the same
+  as none**, and that is not folded into the general "no speedup".
+
+  `compress()` runs in one order: **FFN neurons, attention heads, unstructured
+  or 2:4, then quantization.** Structure before weights and weights before
+  precision, so each stage's cost is measured on the model the previous one
+  produced. Calibration data defaults to the first few batches of the
+  evaluation split, which is what the published Wanda rows calibrated on, and
+  **the report says that it came from the evaluation split**. No label is
+  involved and no gradient is taken, so it is not leakage in the supervised
+  sense; a reader is entitled to know.
+
+- **Masked against removed, per stage.** `Stage` carries `removed`,
+  `params_zeroed_notional` and a `label` written by the stage that did the
+  work. `CompressionReport` gains `removed_anything`, `masked_only`,
+  `notional_params`, `size_claim`, `speed_claim` and `compression`, which
+  holds each compression step's own record. The table has a column saying
+  whether a row's parameters were removed or zeroed, which is the thing a
+  reader of a `1.00x` ratio previously had to guess.
+
+- **`CompressionPipeline.inference_benchmark(batch_sizes=...)`**, reported per
+  batch size, because the pictures are entirely different. At batch 32 a
+  ViT-B/16 reached 1.74x from pruning; **at batch 1 every arm read 1.00x**
+  (8.09 to 8.37 ms against 8.16 dense), because the model there is
+  kernel-launch bound. On a 1.5B decoder the same split shows up the other way
+  round: GPU batch 1 is flat across every FFN shape while batch 32 falls by a
+  third. Any latency claim from this project states its batch size, and a
+  benchmark that reports one number cannot.
+
+- **`sal.evaluation.latency_detail()`**, the same measurement as
+  `measure_latency` with the count, the spread and the hardware. A MIOpen
+  first step measured **58.4 s against a 1.913 s median**, a factor of thirty,
+  so whether the warmup was discarded and how many observations the median
+  rests on decide whether the number means anything. `measure_latency` still
+  returns the median as one float, so no caller breaks. `device_name()`
+  returns `None` when nothing answers, which reads as absent rather than as a
+  guess.
+
+- **The checkpointing contract, applied in full, and its silent failure
+  caught.** `recover(grad_checkpointing=True)` applies **both** halves,
+  non-reentrant checkpointing and `enable_input_require_grads()`, because they
+  fail differently; a frozen-base model whose checkpointing was enabled
+  without the second half is refused with the measurement. And whatever the
+  caller enabled, the **first optimizer step** is checked: a gradient of
+  exactly 0.0 across every trainable parameter raises. That is what **1220
+  steps across two pilots** did quietly, reporting a loss curve that moved
+  over a model that had not changed.
+
+- **Eager attention is selected where SDPA is unsafe**, through
+  `attention_policy="select_or_refuse"` (the default). On a ROCm accelerator
+  under autocast with a non-eager implementation, recovery asks the model to
+  switch, **re-reads the config, and refuses if the switch did not take** --
+  that knob has moved more than once, so a setter that returns is not evidence
+  that anything changed. The combination is measured to return **finite logits
+  with corrupted gradients**: pre-clip norms of 7.7e13, 3.6e18 and `inf`
+  inside forty steps against 15 to 140 under eager on the same batches, after
+  which clipping scales every step by `1/inf = 0`. Because only the backward
+  is affected, a forward-only check passes. "The config does not say" is
+  treated as not-eager, because `from_pretrained` picks SDPA by default where
+  it is available. `attention_policy="off"` proceeds and records that the
+  caller said so.
+
+- **A seed that does not reach data sampling is an error.**
+  `check_seed_reaches_sampling()` compares this seed's visitation order
+  against the next seed's and raises if they are byte-identical. **Indices
+  only, never data**: on ImageNet-1k at batch 64 one epoch of batches is 770
+  GB, and the point of the check is that it costs nothing. A measured campaign
+  produced **55 bit-identical cells over ten seeds**, and the spread it
+  reported was a spread of nothing. `shuffle=False` is recorded as a choice
+  rather than as a defect, because that is how a published run that walked its
+  data in order is reproduced.
+
+- **`grad_norm_bound` is forwarded from `CompressionPipeline.recover()`.** The
+  escape hatch existed on `recovery.recover_model()` and the documented path
+  neither accepted nor forwarded it, so a user who met the stop through the
+  pipeline had no supported way past it.
+
+- **Chunking, where it changes nothing it computes.** `_evaluate(eval_chunk=)`
+  bounds the rows per forward, weighting the per-piece loss by the tokens each
+  piece scored; `prune_model(calib_chunk=)` and both pruning entry points
+  bound the rows per calibration forward, which every pruner's running sum is
+  indifferent to. Both are **opt-in and default to off**, so the default path
+  is bit-for-bit what every published figure was measured with, and both are
+  asserted equal at `atol=0.0` rather than approximately. An evaluation batch
+  whose logits alone would dominate the device is now **named**: at batch 4,
+  sequence 2048 and a 152 064-token vocabulary one fp32 copy of the logits is
+  **4.64 GiB** and cross-entropy needs more than one.
+
+- **Recovery refuses to clip a sharded model with the single-device helper.**
+  Each rank holds only a slice of every gradient, so
+  `torch.nn.utils.clip_grad_norm_` returns that slice's norm and each rank then
+  scales its own slice by its own factor: the step is not clipped, it is scaled
+  unevenly by how the parameters happened to be divided, and nothing raises. A
+  model that exposes its own `clip_grad_norm_` is clipped through it, which
+  reduces across devices first; otherwise the refusal says why and what to
+  pass. **No published figure is affected**, because every one of them is
+  single-device.
+
+### Fixed
+
+- **The default calibration path ran with gradients enabled.**
+  `sparsity.prune_model` routed on `group_size`: the grouped helper carried
+  `@torch.no_grad()` and the fall-through loop did not, and that loop is the
+  default of both `prune_unstructured` and `prune_2of4`. So the calibration
+  forward built the autograd graph and retained every activation of a pass
+  whose result is thrown away. One decorator, and the test executes the path
+  rather than reading it.
+
+- **The lint covers `experiments/`, `scripts/` and `examples/`.** Previously
+  `sal/` and `tests/` only, which are the two directories where almost nothing
+  changes. **31 errors were sitting in the other three and all 31 are fixed,
+  none configured**: 14 E741, 9 F401, 3 F601, 2 F541, 2 F841, 1 F821. Two
+  worth naming. The three F601 were repeated keys in a record writer's
+  payload, each one a value silently discarded; Python keeps the last, all
+  three survivors were checked to be the correct value, and the earlier
+  duplicates were removed so the emitted record stays byte-identical and **no
+  published figure moves**. The F821 was a closure over a name its enclosing
+  function later deletes, which resolved at run time by late binding, so it
+  was fragility rather than a live `NameError`.
+
+  The reason this was a release item rather than a cleanup: a red lint fails
+  the CI job **before pytest**, so one lint error hides every test result
+  behind it. A sibling project's CI stayed red for two days on two lint
+  errors, and fixing them revealed two broken tests that had been invisible
+  the whole time. A red lint is a run that tested nothing, not a run that
+  found one problem.
+
+### Not in this release, and why
+
+- **TensorRT and OpenVINO export.** The nominal v0.8.0 theme, and the only
+  items needing hardware this project has none of. Nothing measured depends
+  on them.
+- **GQA-aware head slicing at key/value-group granularity.** `slice_heads`
+  refuses a grouped-query model and the refusal is **right**: removing query
+  heads without whole KV groups would corrupt the query-to-group mapping and
+  return a model that runs and is wrong. Since GQA is the norm in modern
+  decoders, the only mode available there is masking, which changes neither
+  size nor speed. What ships now is the honest **label** for that, which is
+  the part that was misreporting; the capability is larger than the label fix
+  and should not have blocked it.
+- **Batch optimization** (padding overhead, fixed shapes, sequence
+  bucketing). A v0.4.0 finding with no measurement since, and
+  `inference_benchmark()` is the instrument that would say whether it is still
+  true.
+- **A behavioural identity check as a shipped feature.** Measured on three
+  models and the conclusion holds: a 64-anchor argmax rate is blind to the
+  mildest tamper on 3 of 3 models while two continuous statistics separate 3
+  of 3. But **the threshold does not transfer**: the mildest tamper clears the
+  floor by 113x on the smallest model and 8.4x on the largest. A shipped check
+  needs a per-model calibration step, which is a design question rather than a
+  port.
+- **A shipped epoch-1 control gate**, and the FFN-ratio router. Both still
+  specced in `ROADMAP.md`.
 
 ## [0.7.1] - 2026-11-22
 

@@ -42,13 +42,13 @@ def _zero_a_block(model, fraction=0.5):
 def test_recover_before_compress_raises(tiny_model):
     pipe = _pipe(tiny_model)
     with pytest.raises(PipelineError, match="compress"):
-        pipe.recover(_data(), domain="same as eval")
+        pipe.recover(_data(), domain="same as eval", recipe="vision_archived")
 
 
 def test_epochs_defaults_to_two_and_lands_in_the_record(tiny_model):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="same as eval")
+    pipe.recover(_data(), domain="same as eval", recipe="vision_archived")
     rec = pipe.validate().recovery
     assert rec["epochs"] == 2
     assert rec["steps"] == rec["total_steps_planned"] == 2 * len(_data())
@@ -63,14 +63,14 @@ def test_loss_decreases_over_two_epochs(tiny_model):
 
 def test_exactly_one_budget(tiny_model):
     with pytest.raises(ValueError, match="exactly one budget"):
-        recover_model(tiny_model, _data(), epochs=2, tokens=1000, domain="same as eval")
+        recover_model(tiny_model, _data(), epochs=2, tokens=1000, domain="same as eval", recipe="vision_archived")
     with pytest.raises(ValueError, match="exactly one budget"):
-        recover_model(tiny_model, _data(), epochs=None, tokens=None, domain="same as eval")
+        recover_model(tiny_model, _data(), epochs=None, tokens=None, domain="same as eval", recipe="vision_archived")
 
 
 def test_token_budget_builds_its_own_schedule(tiny_model):
     # 4x16 = 64 tokens a batch, so 200 tokens is four steps.
-    rec = recover_model(tiny_model, _data(), epochs=None, tokens=200, batch_size=4, domain="same as eval")
+    rec = recover_model(tiny_model, _data(), epochs=None, tokens=200, batch_size=4, domain="same as eval", recipe="vision_archived")
     assert rec["total_steps_planned"] == 4
     assert rec["steps"] == 4
     assert rec["tokens_seen"] >= 200
@@ -109,7 +109,7 @@ def test_sparsity_loss_raises(tiny_model):
 def test_mask_names_an_absent_parameter_raises(tiny_model):
     with pytest.raises(RecoveryError, match="does not have"):
         recover_model(tiny_model, _data(), epochs=1,
-                      masks={"no.such.weight": torch.ones(2, 2, dtype=torch.bool)}, domain="same as eval")
+                      masks={"no.such.weight": torch.ones(2, 2, dtype=torch.bool)}, domain="same as eval", recipe="vision_archived")
 
 
 def test_capture_finds_no_mask_on_a_dense_model(tiny_model):
@@ -120,7 +120,7 @@ def test_preserve_sparsity_is_a_noop_on_a_sliced_model(tiny_model):
     """A structurally sliced model has no mask, so the flag must not error."""
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None, slice_heads=True)
-    pipe.recover(_data(), domain="same as eval", epochs=1, preserve_sparsity=True)
+    pipe.recover(_data(), domain="same as eval", epochs=1, preserve_sparsity=True, recipe="vision_archived")
     rec = pipe.validate().recovery
     assert rec["n_masked_params"] == 0
     assert rec["mask_preserved"] is None
@@ -169,7 +169,7 @@ def test_clipping_bounds_the_step(tiny_model):
 
 
 def test_grad_norms_and_loss_curve_have_one_entry_per_step(tiny_model):
-    rec = recover_model(tiny_model, _data(n=3), epochs=2, batch_size=4, domain="same as eval")
+    rec = recover_model(tiny_model, _data(n=3), epochs=2, batch_size=4, domain="same as eval", recipe="vision_archived")
     assert rec["steps"] == 6
     assert len(rec["grad_norms"]) == 6
     assert len(rec["loss_curve"]) == 6
@@ -189,13 +189,13 @@ def test_non_finite_loss_raises(tiny_model):
             return out
 
     with pytest.raises(RecoveryError, match="non-finite loss"):
-        recover_model(Diverged(tiny_model), _data(n=1), epochs=1, batch_size=4, domain="same as eval")
+        recover_model(Diverged(tiny_model), _data(n=1), epochs=1, batch_size=4, domain="same as eval", recipe="vision_archived")
 
 
 # -------------------------------------------------------------------- schedule
 def test_warmup_does_not_peak_outside_its_window(tiny_model):
     rec = recover_model(tiny_model, _data(n=10), epochs=1, batch_size=4,
-                        schedule="warmup_cosine", warmup_ratio=0.5, domain="same as eval")
+                        schedule="warmup_cosine", warmup_ratio=0.5, domain="same as eval", recipe="vision_archived")
     lrs = rec["lr_curve"]
     peak = lrs.index(max(lrs))
     assert lrs[0] < max(lrs), "step 0 must not already be at the peak"
@@ -212,7 +212,7 @@ def test_one_cycle_climbs_to_a_peak_above_its_start(tiny_model):
     from sal.recovery import ONE_CYCLE_DIV_FACTOR
 
     rec = recover_model(tiny_model, _data(n=10), epochs=1, batch_size=4,
-                        schedule="one_cycle", max_lr=1e-4, pct_start=0.30, domain="same as eval")
+                        schedule="one_cycle", max_lr=1e-4, pct_start=0.30, domain="same as eval", recipe="vision_archived")
     lrs = rec["lr_curve"]
     peak = lrs.index(max(lrs))
     assert rec["peak_lr"] == 1e-4
@@ -238,7 +238,7 @@ def test_warmup_cosine_never_exceeds_the_base_rate(tiny_model):
 
 def test_unknown_schedule_raises(tiny_model):
     with pytest.raises(ValueError, match="schedule must be"):
-        recover_model(tiny_model, _data(n=1), epochs=1, schedule="cosine", domain="same as eval")
+        recover_model(tiny_model, _data(n=1), epochs=1, schedule="cosine", domain="same as eval", recipe="vision_archived")
 
 
 # --------------------------------------------------------------------- the rise
@@ -249,7 +249,7 @@ def test_max_rise_above_running_min():
 
 
 def test_the_rise_is_recorded_with_the_curve(tiny_model):
-    rec = recover_model(tiny_model, _data(n=3), epochs=1, batch_size=4, domain="same as eval")
+    rec = recover_model(tiny_model, _data(n=3), epochs=1, batch_size=4, domain="same as eval", recipe="vision_archived")
     rise, step = max_rise_above_running_min(rec["loss_curve"])
     assert rec["max_rise_above_running_min"] == rise
     assert rec["max_rise_step"] == step
@@ -260,15 +260,15 @@ def test_domain_is_required(tiny_model):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
     with pytest.raises(TypeError):
-        pipe.recover(_data())
+        pipe.recover(_data(), recipe="vision_archived")
     with pytest.raises(PipelineError, match="domain="):
-        pipe.recover(_data(), domain="  ")
+        pipe.recover(_data(), domain="  ", recipe="vision_archived")
 
 
 def test_domain_reaches_the_record(tiny_model):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="wikitext-2 train", epochs=1)
+    pipe.recover(_data(), domain="wikitext-2 train", epochs=1, recipe="vision_archived")
     assert pipe.validate().recovery["domain"] == "wikitext-2 train"
 
 
@@ -276,7 +276,7 @@ def test_generic_domain_warns_with_the_measured_reason(tiny_model, caplog):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
     with caplog.at_level("WARNING"):
-        pipe.recover(_data(), domain="generic", epochs=1)
+        pipe.recover(_data(), domain="generic", epochs=1, recipe="vision_archived")
     assert any("0.6398" in r.message for r in caplog.records)
     assert "3 of 3 seeds" in GENERIC_DOMAIN_WARNING
 
@@ -292,7 +292,7 @@ def test_domain_guard_fires_when_the_control_moved_as_far(tiny_model, caplog):
     worse_control = original + damage * 2 + 1.0
     with caplog.at_level("WARNING"):
         pipe.recover(_data(), domain="generic", epochs=1,
-                     control=RecoveryControl(worse_control, epochs=1, metric="loss"))
+                     control=RecoveryControl(worse_control, epochs=1, metric="loss"), recipe="vision_archived")
     rec = pipe.validate().recovery
     assert rec["domain_shift_dominates"] is True
     assert any("domain shift" in r.message for r in caplog.records)
@@ -303,7 +303,7 @@ def test_domain_guard_quiet_when_the_control_held(tiny_model):
     pipe.compress(pruning=0.25, quantization=None)
     good_control = pipe.original_accuracy  # the control did not move at all
     pipe.recover(_data(), domain="same as eval", epochs=1,
-                 control=RecoveryControl(good_control, epochs=1, metric="loss"))
+                 control=RecoveryControl(good_control, epochs=1, metric="loss"), recipe="vision_archived")
     assert pipe.validate().recovery["domain_shift_dominates"] is False
 
 
@@ -336,7 +336,7 @@ def test_a_held_floor_is_cleared_by_a_recovery_that_passes(tiny_model):
     pipe = _staged_losses(_pipe(tiny_model, accuracy_floor=1.5),
                           [1.0, 2.0, 1.1])
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="same as eval", epochs=1)
+    pipe.recover(_data(), domain="same as eval", epochs=1, recipe="vision_archived")
     assert pipe._deferred_floor is None
     assert pipe.validate().stages[-1].accuracy == 1.1
 
@@ -346,7 +346,7 @@ def test_floor_after_recovery_blames_the_ratio(tiny_model):
                           [1.0, 2.0, 1.9])
     pipe.compress(pruning=0.25, quantization=None)
     with pytest.raises(PipelineError, match="prune_ratio"):
-        pipe.recover(_data(), domain="same as eval", epochs=1)
+        pipe.recover(_data(), domain="same as eval", epochs=1, recipe="vision_archived")
 
 
 def test_strict_recovery_refuses_to_score_an_unrecovered_model(tiny_model):
@@ -359,7 +359,7 @@ def test_strict_recovery_refuses_to_score_an_unrecovered_model(tiny_model):
 def test_strict_recovery_passes_once_recovered(tiny_model):
     pipe = _pipe(tiny_model, strict_recovery=True)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="same as eval", epochs=1)
+    pipe.recover(_data(), domain="same as eval", epochs=1, recipe="vision_archived")
     assert pipe.validate().stages[-1].name == "recovered"
 
 
@@ -367,7 +367,7 @@ def test_strict_recovery_passes_once_recovered(tiny_model):
 def test_recovery_record_serializes(tiny_model):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="same as eval", epochs=1)
+    pipe.recover(_data(), domain="same as eval", epochs=1, recipe="vision_archived")
     d = pipe.validate().to_dict()
     assert d["recovery"]["domain"] == "same as eval"
     assert len(d["recovery"]["grad_norms"]) == d["recovery"]["steps"]
@@ -416,11 +416,11 @@ def test_autocast_for_returns_a_real_context_for_an_accelerator():
 def test_the_recovery_record_states_the_autocast_it_ran_under(tiny_model):
     """On a CPU a pin falls back, and the record says what actually ran."""
     rec = recover_model(tiny_model, _data(n=2), epochs=1, batch_size=4,
-                        amp_dtype=torch.bfloat16, domain="same as eval")
+                        amp_dtype=torch.bfloat16, domain="same as eval", recipe="vision_archived")
     assert rec["amp_requested"] == "torch.bfloat16"
     assert rec["amp_dtype"] is None
     assert "CPU" in rec["amp_note"] and "pinned" in rec["amp_note"]
-    off = recover_model(tiny_model, _data(n=2), epochs=1, batch_size=4, domain="same as eval")
+    off = recover_model(tiny_model, _data(n=2), epochs=1, batch_size=4, domain="same as eval", recipe="vision_archived")
     assert off["amp_dtype"] is None and off["amp_requested"] is None
 
 
@@ -437,18 +437,18 @@ def test_the_pipeline_records_the_precision_it_scored_at(tiny_model):
 def test_domain_is_required_by_the_loop_too(tiny_model):
     """Not only by the pipeline wrapper: the gate drives this function."""
     with pytest.raises(TypeError):
-        recover_model(tiny_model, _data(), epochs=1)   # no domain at all
+        recover_model(tiny_model, _data(), epochs=1, recipe="vision_archived")   # no domain at all
     with pytest.raises(ValueError, match="needs domain="):
-        recover_model(tiny_model, _data(), domain="   ", epochs=1)
+        recover_model(tiny_model, _data(), domain="   ", epochs=1, recipe="vision_archived")
     rec = recover_model(tiny_model, _data(n=1), domain="wikitext-2 train",
-                        epochs=1, batch_size=4)
+                        epochs=1, batch_size=4, recipe="vision_archived")
     assert rec["domain"] == "wikitext-2 train"
 
 
 def test_generic_warns_from_the_loop(tiny_model, caplog):
     with caplog.at_level("WARNING"):
         recover_model(tiny_model, _data(n=1), domain="generic", epochs=1,
-                      batch_size=4)
+                      batch_size=4, recipe="vision_archived")
     assert any("0.6398" in r.message for r in caplog.records)
 
 
@@ -475,7 +475,7 @@ def test_resolve_budget_tells_a_default_from_a_choice():
 
 def test_token_mode_needs_no_epochs_argument(tiny_model):
     rec = recover_model(tiny_model, _data(n=4), domain="same as eval",
-                        tokens=200, batch_size=4)
+                        tokens=200, batch_size=4, recipe="vision_archived")
     assert rec["epochs"] is None and rec["tokens"] == 200
     assert rec["steps"] == 4
 
@@ -483,12 +483,12 @@ def test_token_mode_needs_no_epochs_argument(tiny_model):
 def test_the_pipeline_defaults_to_two_epochs_and_accepts_tokens(tiny_model):
     pipe = _pipe(tiny_model)
     pipe.compress(pruning=0.25, quantization=None)
-    pipe.recover(_data(), domain="same as eval")
+    pipe.recover(_data(), domain="same as eval", recipe="vision_archived")
     assert pipe.validate().recovery["epochs"] == 2
 
     pipe2 = _pipe(tiny_model)
     pipe2.compress(pruning=0.25, quantization=None)
-    pipe2.recover(_data(), domain="same as eval", tokens=200)
+    pipe2.recover(_data(), domain="same as eval", tokens=200, recipe="vision_archived")
     rec = pipe2.validate().recovery
     assert rec["epochs"] is None and rec["tokens"] == 200
     assert "200 tokens" in pipe2.validate().stages[-1].detail
@@ -587,7 +587,7 @@ def test_backward_and_clip_unscales_before_it_measures():
 def test_auto_precision_warns_with_the_precision_it_used(tiny_model, caplog):
     with caplog.at_level("WARNING"):
         rec = recover_model(tiny_model, _data(n=1), domain="same as eval",
-                            epochs=1, batch_size=4, amp_dtype="auto")
+                            epochs=1, batch_size=4, amp_dtype="auto", recipe="vision_archived")
     assert rec["amp_requested"] == "auto"
     assert rec["grad_scaler"] is False
     assert rec["amp_dtype"] is None, "CPU: fp32, whatever was asked for"
@@ -600,7 +600,7 @@ def test_auto_precision_warns_with_the_precision_it_used(tiny_model, caplog):
 def test_no_warning_when_no_autocast_was_asked_for(tiny_model, caplog):
     with caplog.at_level("WARNING"):
         rec = recover_model(tiny_model, _data(n=1), domain="same as eval",
-                            epochs=1, batch_size=4)
+                            epochs=1, batch_size=4, recipe="vision_archived")
     assert rec["amp_note"] == "fp32, no autocast"
     assert not [r for r in caplog.records if "recovery precision" in str(r.msg)]
 
@@ -643,7 +643,7 @@ def test_recovery_holds_no_batch_after_it_has_used_it(tiny_model):
 
     split = LazySplit(n_batches=6)
     rec = recover_model(tiny_model, split, domain="same as eval", epochs=2,
-                        batch_size=2)
+                        batch_size=2, recipe="vision_archived")
     assert rec["steps"] == 12, "two passes over six batches"
     gc.collect()
     alive = [r for r in split.made if r() is not None]
@@ -655,7 +655,7 @@ def test_recovery_holds_no_batch_after_it_has_used_it(tiny_model):
 def test_recovery_re_iterates_once_per_epoch(tiny_model):
     split = LazySplit(n_batches=4)
     recover_model(tiny_model, split, domain="same as eval", epochs=3,
-                  batch_size=2)
+                  batch_size=2, recipe="vision_archived")
     # One pass to learn the length is allowed; the point is that it does not
     # take ONE pass and keep it.
     assert split.iterations >= 3, split.iterations
@@ -671,7 +671,7 @@ def test_the_step_count_is_right_for_a_dataset_without_a_length(tiny_model):
 
     split = NoLen(n_batches=5)
     rec = recover_model(tiny_model, split, domain="same as eval", epochs=2,
-                        batch_size=2)
+                        batch_size=2, recipe="vision_archived")
     assert rec["total_steps_planned"] == 10 and rec["steps"] == 10
 
 
@@ -709,7 +709,7 @@ def _order_seen(dataset, model, epochs=2, shuffle=True, seed=0):
             return self.inner(input_ids=input_ids, labels=labels, **kw)
 
     recover_model(Watch(model), dataset, domain="same as eval", epochs=epochs,
-                  batch_size=2, shuffle=shuffle, seed=seed)
+                  batch_size=2, shuffle=shuffle, seed=seed, recipe="vision_archived")
     return seen
 
 
@@ -744,12 +744,12 @@ def test_shuffle_false_walks_the_data_in_order(tiny_model):
 
 def test_the_record_says_which_order_it_used(tiny_model):
     rec = recover_model(tiny_model, IndexedBatches(), domain="same as eval",
-                        epochs=1, batch_size=2)
+                        epochs=1, batch_size=2, recipe="vision_archived")
     assert rec["shuffle"] is True
     assert rec["order"] == "seeded permutation of the batches"
 
     off = recover_model(tiny_model, IndexedBatches(), domain="same as eval",
-                        epochs=1, batch_size=2, shuffle=False)
+                        epochs=1, batch_size=2, shuffle=False, recipe="vision_archived")
     assert off["shuffle"] is False and off["order"] == "off"
 
 
@@ -757,7 +757,7 @@ def test_an_iterable_only_dataset_keeps_its_own_order_and_says_so(tiny_model):
     """Shuffling it here would mean holding a pass in memory."""
     split = LazySplit(n_batches=4)
     rec = recover_model(tiny_model, split, domain="same as eval", epochs=2,
-                        batch_size=2, shuffle=True)
+                        batch_size=2, shuffle=True, recipe="vision_archived")
     assert rec["order"] == "dataset's own"
     assert rec["steps"] == 8
     import gc

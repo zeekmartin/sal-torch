@@ -74,7 +74,7 @@ def test_a_recovery_records_the_multiplier_it_ran():
     data = [{"pixel_values": torch.randn(4, 8),
              "labels": torch.randint(0, 3, (4,))} for _ in range(3)]
     rec = recover_model(model, data, domain="unit test", epochs=1,
-                        batch_size=4, preserve_sparsity=False)
+                        batch_size=4, preserve_sparsity=False, recipe="vision_archived")
     assert rec["head_lr_multiplier"] == ARCHIVED_HEAD_LR_MULTIPLIER
     assert rec["steps"] == 3
 
