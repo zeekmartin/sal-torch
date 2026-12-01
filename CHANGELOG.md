@@ -16,6 +16,60 @@ quantization only, so the cells behind "FFN neurons are the cheaper structure"
 and "Wanda beats magnitude on FFN neurons" were produced by research drivers
 and could not be reproduced from the package by anyone.
 
+### Migrating from v0.7.1: two things will change under you
+
+**1. `recover()` has no default learning rate. Pass one.**
+
+```python
+# v0.7.1 and earlier: this ran at lr=5e-5, whatever the model was
+pipe.recover(train, domain="...", epochs=2)
+
+# v0.8.0: say which rate, or name the recipe it comes from
+pipe.recover(train, domain="...", epochs=2, lr=1e-5)
+pipe.recover(train, domain="...", epochs=2, recipe="vision_archived")
+pipe.recover(train, domain="...", tokens=2_000_000,
+             recipe="decoder_1_over_width")
+```
+
+`recipe="vision_archived"` **is the old default**: a flat 5.0e-5 on the
+backbone with the head at 20x, which is the archived ViT recipe and the
+value every call used to inherit. If you want your v0.7.1 behaviour back
+unchanged, that is the one line to add.
+
+`recipe="decoder_1_over_width"` computes the rate from the model's own
+hidden size instead, anchored at **1.0e-5 at hidden 1536** and scaled by
+`1536 / hidden`. The record then carries the rate, the rule, the width and
+**whether a probe ever validated the rule at that width**, which is `False`
+above hidden 3584.
+
+Omit both and you get an error that names what each recipe would have given
+**for your model**, so the value can be read off the message rather than
+looked up.
+
+**2. `quantize(backend="auto")` no longer makes the model smaller.**
+
+```python
+# v0.7.1: without bitsandbytes this fell through to torch.ao dynamic INT8,
+#         which shrinks the model and costs +2.8469 nats on a decoder
+small = quantize(model, method="int8")
+
+# v0.8.0: `auto` is bitsandbytes, else a SIMULATED round trip that rounds
+#         the weights in place. Same shapes, same bytes, +0.0045 nats.
+small = quantize(model, method="int8")
+
+# the backend that really shrinks it, by name, with the cost in its log line
+small = quantize(model, method="int8", backend="torch_ao")
+```
+
+Check `model._sal_quantization["simulated"]` and `["size_change_mb"]` rather
+than inferring a saving from the call. If your code asserts that
+`quantize()` reduces `model_size_mb`, that assertion now needs
+`backend="torch_ao"` or `backend="bitsandbytes"`.
+
+Nothing else in the public API changes shape. `measure_latency()` still
+returns one float; `latency_detail()` is the same measurement with its count
+and spread beside it.
+
 ### Breaking
 
 - **`recover()` and `recover_model()` have no default learning rate.** It was

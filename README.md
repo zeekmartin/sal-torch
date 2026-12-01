@@ -128,11 +128,39 @@ healthy, with pre-clip maxima of 46.81 to 992.6 across six archived recovery
 runs, every loss curve falling, so no published figure in this repository is
 affected.
 
-**Until v0.7.1**, load the model with `attn_implementation="eager"` (about
-6 GiB more on a 1.5B model) or train without the autocast, and read
-`grad_norm_max` on the returned record: anything past about 1e4 is not a
-large gradient, it is this. v0.7.1 makes `recover()` raise on the first such
-step instead of clipping it away.
+**As of v0.8.0 `recover()` handles this itself**, and the handling is in
+three parts because the evidence is in three parts.
+
+It **selects eager** where the combination is unsafe: on a ROCm accelerator
+under autocast with a non-eager attention implementation, it asks the model
+to switch, **re-reads the config, and refuses if the switch did not take**.
+That knob has moved more than once in transformers, so a setter that returns
+is not evidence that anything changed. Pass
+`attention_policy="off"` to proceed knowingly; the choice is recorded.
+
+It **stops on an absurd gradient and reports an unexplained one.** The bound
+is `1e10`, and it sits in the gap between two measured populations rather
+than beside one edge of it: every pre-clip norm this project has observed on
+a run that verifiably learned is at or below **7 993**, and every one
+observed on a run that learned nothing is at or above **6.93e14**. Past the
+bound `recover()` raises; between 7 993 and the bound nothing has been
+observed in either direction, so it **reports and continues** and the record
+carries the count and the offending steps; a non-finite norm is an
+unconditional stop at any bound. Through v0.7.1 the bound was `1e4`, which
+was derived from healthy maxima of 498.7 and 610.4 measured on a dense 1.5B
+decoder over fifteen steps: a 1.5B decoder at 50% of heads masked peaks at
+**3 496.7** and a 7B decoder at 25 to 50% of FFN neurons masked peaks at
+**6 283 to 7 993** while recovering 4.2 to 9.2 nats, so the old bound
+refused runs that were succeeding.
+
+And `CompressionPipeline.recover()` **forwards `grad_norm_bound`**, which it
+did not before, so a user who meets the stop on the documented path has a
+supported way past it rather than having to drop to
+`sal.recovery.recover_model()`.
+
+Either way, read `grad_norm_max` on the returned record. A norm past about
+1e4 on a model this size is still worth looking at; what changed is that the
+package no longer refuses the run over it.
 
 ## Install
 
@@ -332,8 +360,35 @@ from sal import slice_heads, quantize, quantize_info
 
 print(quantize_info(model))   # sizes per method + which backends work here
 small = slice_heads(model, heads_to_remove=[(0, 3), (1, 3), ...])
-small = quantize(small, method="int4")   # bitsandbytes NF4, or torch.ao INT8
+small = quantize(small, method="int4")   # bitsandbytes NF4, else a
+                                        # simulated group-128 round trip
 ```
+
+**What `backend="auto"` picks, as of v0.8.0.** bitsandbytes where CUDA and
+bitsandbytes are both present, and otherwise a **simulated group-wise
+round trip**: the weights are rounded onto a 4-bit or 8-bit grid with a
+scale per 128 consecutive input weights and dequantized straight back. That
+path is the one every INT4 and INT8 figure in this project was measured
+through, and before v0.8.0 it was not in the package at all, so
+`quantize(method="int4")` raised on any machine without a CUDA
+bitsandbytes.
+
+Two things it is not. It is **not a size reduction**: the tensors keep their
+shapes, so the model is the same bytes and the record says
+`size_change_mb: 0.0` rather than leaving you to notice. And it is **not
+calibrated**: round-to-nearest with no activation statistics, so read its
+cost as an upper bound on the damage that bit width does. `group_size=None`
+is one scale per output row, which is what the project's pre-2026-11-28 INT4
+column measured and costs **+0.5539 nats** on a 1.5B decoder against
+**+0.2247** at group 128.
+
+**`auto` no longer falls through to `torch.ao` dynamic INT8**, which it did
+through v0.7.1. Dynamic INT8 is always available with torch, so the
+documented call resolved to it on most machines, and on a decoder it costs
+**+2.8469 nats and +150.84 perplexity** against **+0.0045** for the grouped
+simulation on the same model and the same split. It is still there as
+`backend="torch_ao"`, it still really shrinks the model, and it logs that
+figure when it runs.
 
 `slice_heads` requires the same number of heads removed from every layer, and
 refuses grouped-query attention: architectures store one head count, and
@@ -392,8 +447,30 @@ neurons → recover → `torch.compile`**:
 3. **Prune FFN neurons.** This is where the bulk of the compression is, and it is
    roughly **five times cheaper per unit of size** than head pruning: see
    [MLP neurons vs. attention heads](#mlp-neurons-vs-attention-heads) below.
-   The tooling for it (`MLPMasker`, `slice_mlp_neurons`) ships in
-   [sal-torch-pro](#sal-torch-pro), not in this package.
+   **As of v0.8.0 the SELECTION ships here**: `sal.prune_ffn_neurons()` and
+   `CompressionPipeline.compress(ffn=0.25, ffn_criterion="wanda")`, with
+   magnitude and Wanda criteria and a seeded random control arm.
+
+   `"wanda"` is the default and the reason is measured. Loss cost against
+   the matched dense control at 25% of FFN neurons, three seeds each:
+   **+0.2126 against magnitude's +0.9097** on a 1.5B decoder, **+0.1763
+   against +0.6426** at 7B, and **+0.1275 against +0.4116** on a second 7B
+   model. Wanda is cheaper on all three, and the margin narrows with scale
+   rather than widening, which should be read with care: the three models
+   were recovered at three different learning rates, so part of the
+   narrowing could be the rate. On a ViT the ordering between magnitude and
+   *random* runs the other way and inverts under recovery, so one criterion
+   does not cover both structures and this package stopped assuming it
+   would.
+
+   **It zeroes, and it does not make the model smaller or faster.** Every
+   record carries `removed=False`, `size_change_mb: 0.0` and a speedup of
+   "none by construction"; what would come out if the neurons were
+   physically removed is reported as `params_zeroed_notional` and never as a
+   size. **Physical slicing, the learned neuron mask and the deploy path
+   are in [sal-torch-pro](#sal-torch-pro)**, not in this package. What is
+   here is the quality measurement, which is what the published figures
+   are.
 4. **`torch.compile`.** Measured **on GPU**: 1.12x on a dense ViT-B/16 at batch
    32, 1.50x on a pruned one, and 2.2x at batch 1, where pruning alone buys
    almost nothing, also on GPU.
