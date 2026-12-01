@@ -142,14 +142,20 @@ def test_clipping_bounds_the_step(tiny_model):
     clipped, loose = copy.deepcopy(tiny_model), copy.deepcopy(tiny_model)
     start = {k: v.clone() for k, v in tiny_model.state_dict().items()}
 
+    # `recipe=` rather than `lr=`: the optimizer is SUPPLIED here, so the
+    # rate the recipe resolves plays no part in the step. It is named
+    # because `recover_model` records it and builds its schedule from it,
+    # and because there is no default any more.
     rl = recover_model(loose, data, epochs=1, batch_size=4, max_grad_norm=None,
-                       optimizer=torch.optim.SGD(loose.parameters(), lr=0.1), domain="same as eval")
+                       optimizer=torch.optim.SGD(loose.parameters(), lr=0.1),
+                       recipe="vision_archived", domain="same as eval")
     # Clip at half the norm this fixture actually produces. A bound orders of
     # magnitude below it would scale the update below float32's resolution at
     # these weights, and the test would then be measuring rounding.
     bound = rl["grad_norms"][0] / 2
     rc = recover_model(clipped, data, epochs=1, batch_size=4, max_grad_norm=bound,
-                       optimizer=torch.optim.SGD(clipped.parameters(), lr=0.1), domain="same as eval")
+                       optimizer=torch.optim.SGD(clipped.parameters(), lr=0.1),
+                       recipe="vision_archived", domain="same as eval")
 
     # The logged norm is the norm BEFORE clipping, so both runs see the same one.
     assert rc["grad_norms"][0] == pytest.approx(rl["grad_norms"][0], rel=1e-5)
