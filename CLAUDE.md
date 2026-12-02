@@ -213,6 +213,43 @@ see wave 1 below.
     finishes, express that to the scheduler as a dependency, where it
     costs nothing and survives a reboot.
 
+16. **No computation on the owner's machine. Everything that computes
+    runs on the cluster.** Effective 2026-12-02, at the owner's
+    instruction. The development box is his working machine and must
+    stay free for his own work.
+
+    **Not allowed locally, CPU-only work included**: `pytest` of any
+    kind, not even one targeted test; generators and report builders;
+    scorers; micro-tests; builds; data processing; and any background
+    shell, waiter or polling loop.
+
+    **Allowed locally**: editing files; `git` (status, diff, `add` with
+    explicit paths, commit, push); `ssh`/`rsync`/`scp` to the cluster;
+    and one-shot reads of a few lines (`cat`, `grep`, `ls` on small
+    files).
+
+    **Everything else runs on the cluster**, as a job on the CPU
+    partition, submitted through the existing submitters or through a
+    small dedicated CPU submitter where none fits. The login node is for
+    checks that take a few seconds, nothing more. The full test suite
+    runs in CI or as a cluster CPU job. A finished job's output is
+    fetched **once, when the owner writes** -- never waited on in a local
+    loop, which is cardinal rule 15 and is now the narrower case of this
+    one.
+
+    **The CPU allocation is tracked like the GPU one**: 1000 core-hours,
+    of which about 217 were used as of 2026-12-02. Every reserve read
+    reports **core-hours beside billed GPU-h**, and work stops and
+    reports before **900** core-hours, the way the GPU reserve stops at
+    500.
+
+    Measured, which is why this is a rule and not a preference: one turn
+    left **four orphaned `pytest` processes** running on the box after
+    their shells were stopped, because stopping a shell does not reap
+    what it started -- the same orphaning that let a killed staging
+    script still reach `sbatch` and submit a duplicate job. A local test
+    run is not free; it is a process the owner has to notice and kill.
+
 ## The validated mechanism (source of truth: reference research code)
 
 These details were reconciled against the canonical reference implementation
