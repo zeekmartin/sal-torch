@@ -90,8 +90,10 @@ see wave 1 below.
    `agent-certify` is public (Apache-2.0, on PyPI). **This file is itself on
    the public remote**, so it must not name an unreleased product or a private
    path either: that is why the sibling repos are not listed here by name.
-7. **Quote only numbers that are in `results/lumi_v060/*.md` or
-   `sal-torch-pro/results/*.md`.** The ImageNet-1k series (exp23-exp28,
+7. **Quote only numbers that are in `results/lumi_v060/*.md` here, or in
+   the campaign's own committed result pages outside this repository.** A
+   figure with no such record behind it is not quotable, whichever document
+   it appears in. The ImageNet-1k series (exp23-exp28,
    3 seeds, full 50 000-image validation split) **supersedes** every
    ImageNet-100 figure for the same cell. Several headline claims published
    before it are retracted: see "What the ImageNet-1k series retracted" below.
@@ -382,11 +384,13 @@ the three shipped, `ExpertMasker`.
   against an archived 22.013 with a matched cost of +6.73 against +6.75, but
   two of its three per-seed windows are missed, one low and one high. Scored
   on commit `c573f1303e51`, package hash `03a5a4be313ef2fa`, 8.83 billed
-  GPU-h over eleven jobs. **The tag is an owner override recorded in a sealed
-  decision file that the release step checks**
-  (`sal-torch-pro/docs/V070_TAG_OVERRIDE.json`), so the failure cannot be read
-  as a pass; the full report is `sal-torch-pro/docs/V070_GATE_REPORT.md` and
-  the diagnosis of the first batch is `V070_GATE_DIAGNOSIS.md`.
+  GPU-h over eleven jobs. **The tag is an owner override, recorded in a
+  sealed decision file that the release step reads and refuses to proceed
+  without**, so the failure cannot be read as a pass: the override is a
+  recorded decision to ship with a named band failing, not a passing gate.
+  The decision file, the full gate report and the diagnosis of the first
+  batch are all held outside this repository; a release engineer who needs
+  them should ask the owner rather than look for them here.
   - **Three defects the gate found that no unit test could see**, all
     documented as correct beforehand: `recover()` defaulted the classifier
     learning rate to 10x the backbone where the archive runs **20x**;
@@ -644,7 +648,7 @@ both until the pre-report audit.
   (`sal_pro.mlp`, `sal_pro.deploy`): MLP pruning is now measured (exp26,
   exp18) and ONNX export is validated (exp22).
 - LUMI notes: compute nodes have no internet, so pre-fetch into
-  `HF_HOME=/scratch/project_465003656/sal-torch/hf_cache` from a login node and
+  `HF_HOME=/scratch/<project>/<checkout>/hf_cache` from a login node and
   run with `HF_HUB_OFFLINE=1`. Pin `OMP_NUM_THREADS` to `SLURM_CPUS_PER_TASK`.
   The first training step costs ~60s of MIOpen kernel compilation.
   I-JEPA needs transformers >= 4.47, so it runs in a second env `.venv-tf47`
