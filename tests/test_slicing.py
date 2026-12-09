@@ -135,3 +135,80 @@ def test_slice_fraction_of_heads(tiny_model):
     sliced = slice_heads(tiny_model, [(layer, 0) for layer in range(4)], verify_input=_batch())
     assert sliced.config.num_attention_heads == 7
     assert sliced.transformer.h[0].attn.q_proj.weight.shape == (56, 64)
+
+
+# --------------------------------------------------------------------------
+# A llama-style attention module, which the tiny GPT-2-like fixture is not.
+# --------------------------------------------------------------------------
+def _tiny_mha_qwen(num_heads=8, hidden=32):
+    """Qwen2 with one key/value head per query head: plain MHA.
+
+    Not grouped, so `slice_heads` must handle it -- and this family keeps
+    the concatenated attention width in `self.hidden_size` and reshapes the
+    attention output with it, which the GPT-2-like fixture does not. That
+    difference is a defect this suite could not see until now.
+    """
+    torch = pytest.importorskip("torch")
+    tf = pytest.importorskip("transformers")
+    cfg = tf.Qwen2Config(vocab_size=32, hidden_size=hidden,
+                         intermediate_size=hidden * 2, num_hidden_layers=1,
+                         num_attention_heads=num_heads,
+                         num_key_value_heads=num_heads,
+                         max_position_embeddings=32)
+    torch.manual_seed(0)
+    m = tf.Qwen2ForCausalLM(cfg).to(torch.float32)
+    m.config._attn_implementation = "eager"
+    m.eval()
+    return m
+
+
+def test_a_llama_style_model_runs_after_slicing():
+    """Regression: the sliced model must FORWARD, not merely have shapes.
+
+    Before the attention-width fix this raised
+    ``RuntimeError: shape '[1, 6, 32]' is invalid for input of size 96``
+    on the first forward, because the module reshapes its attention output
+    with ``self.hidden_size`` and that attribute still said 32 after the
+    concatenated width had become 16.
+    """
+    import torch
+    model = _tiny_mha_qwen()
+    ids = torch.randint(0, 32, (1, 6))
+    sliced = slice_heads(model, [(0, h) for h in (0, 1, 2, 3)])
+    with torch.no_grad():
+        out = sliced(ids).logits
+    assert out.shape == (1, 6, 32)
+    attn = sliced.model.layers[0].self_attn
+    assert attn.hidden_size == 4 * (32 // 8), (
+        "the attention module's own width must follow the slice")
+    assert sliced.config.num_attention_heads == 4
+
+
+def test_a_llama_style_slice_matches_the_masked_model():
+    """And it matches masking, which is what `verify_input` checks."""
+    import torch
+    model = _tiny_mha_qwen()
+    ids = torch.randint(0, 32, (1, 6))
+    sliced = slice_heads(model, [(0, h) for h in (4, 5, 6, 7)],
+                         verify_input=ids)
+    assert sliced.config.num_attention_heads == 4
+
+
+def test_an_attribute_that_is_not_the_attention_width_is_left_alone(
+        tiny_model):
+    """The guard is a measurement, not a name match.
+
+    A module carrying `hidden_size` that does NOT equal
+    ``num_heads * head_dim`` means something else by it, and slicing must
+    not rewrite it.
+    """
+    from sal import arch_support
+    from sal.slicing import _retarget
+    mod = arch_support.get_attention_modules(tiny_model)[0]
+    mod.hidden_size = 999
+    _retarget(mod, 8, 4, 8)
+    assert mod.hidden_size == 999
+    mod.hidden_size = 8 * 8
+    _retarget(mod, 8, 4, 8)
+    assert mod.hidden_size == 4 * 8
+
