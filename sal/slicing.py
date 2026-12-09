@@ -132,11 +132,31 @@ def _retarget(mod, old_n: int, new_n: int, head_dim: int):
     for name in _ATTN_WIDTH_ATTRS:
         if hasattr(mod, name) and isinstance(getattr(mod, name), int):
             setattr(mod, name, new_n * head_dim)
-    # DistilBERT derives its per-head width as `dim // n_heads` at forward time,
-    # so `dim` here means the attention width, not the residual width.
-    if (hasattr(mod, "dim") and hasattr(mod, "n_heads")
-            and not hasattr(mod, "head_dim") and isinstance(mod.dim, int)):
-        mod.dim = new_n * head_dim
+    # Some implementations keep the concatenated attention width in an
+    # attribute whose name sounds like the residual width, and then use it to
+    # reshape the attention output. DistilBERT's `dim` is one (it derives the
+    # per-head width as `dim // n_heads`); the llama/Qwen/Mistral family's
+    # `hidden_size` is the other --
+    # ``attn_output.view(bsz, q_len, self.hidden_size)``. On those modules it
+    # IS the attention width, and leaving it alone makes the sliced model
+    # raise on its first forward rather than return a wrong number:
+    #
+    #     RuntimeError: shape '[1, 6, 32]' is invalid for input of size 96
+    #
+    # measured on a Qwen2 of 8 heads sliced to 4. The defect was invisible
+    # for two releases because the unit fixture is GPT-2-like, which keeps
+    # its width in `split_size`, and because grouped-query models -- the
+    # whole llama family -- are refused before reaching here.
+    #
+    # Whether an attribute means the attention width is **measured, not read
+    # off the name**: it must currently equal ``old_n * head_dim``. Where the
+    # attention and residual widths coincided before slicing that is the only
+    # consistent reading; where they did not, the attribute means something
+    # else and is left alone.
+    for name in ("dim", "hidden_size"):
+        v = getattr(mod, name, None)
+        if isinstance(v, int) and v == old_n * head_dim:
+            setattr(mod, name, new_n * head_dim)
 
 
 def _normalize(heads_to_remove) -> dict:
