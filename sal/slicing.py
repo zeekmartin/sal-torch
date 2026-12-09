@@ -27,8 +27,15 @@ in-memory is not a compressed model, so this raises instead.
 
 **Multi-head attention only.** Under grouped-query attention the query heads are
 tied to shared key/value heads, and removing query heads without removing whole
-groups silently corrupts the mapping. That needs its own design; until then it
-raises rather than producing a model that is quietly wrong.
+groups silently corrupts the mapping, returning a model that runs and is wrong.
+So this raises instead. :func:`sal.kv_groups.kv_group_map` is the public part of
+what a grouped-query slicer needs -- which key/value head serves which query
+head, whether a proposed selection falls on whole groups, and what the nearest
+aligned selections are -- and the contiguous ordering it relies on is measured
+against a real attention module rather than taken from documentation. Head
+*masking* works on grouped-query models here, and it is what the published head
+rows measure; the slicing that turns such a selection into a physically smaller
+checkpoint is not in this package and belongs to the commercial extension.
 
 Round-tripping through ``save_pretrained``
 ------------------------------------------
@@ -197,7 +204,10 @@ def slice_heads(model: nn.Module, heads_to_remove, verify_input=None,
             f"This model uses grouped-query attention ({old_n} query heads over {kv} "
             "key/value heads). Removing query heads without removing whole KV groups "
             "would corrupt the query-to-group mapping, so slicing refuses rather than "
-            "producing a model that is subtly wrong. Head *masking* still works.")
+            "producing a model that is subtly wrong. Head *masking* still works, and "
+            "sal.kv_groups.kv_group_map(model).plan(keep) reports whether a given "
+            "selection falls on whole groups at all; the slicing itself is not in "
+            "this package and belongs to the commercial extension.")
 
     reference = None
     if verify_input is not None:
