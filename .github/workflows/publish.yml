@@ -1,9 +1,19 @@
 name: publish
 
+# Two triggers, one build. A tag publishes; a manual dispatch builds the same
+# artifacts and uploads them to the run instead, so the wheel that acceptance
+# testing runs against is the wheel CI produces rather than a local rebuild of
+# the same source. That distinction was measured on v0.8.0: with `*.py text
+# eol=lf` in place all 28 wheel members are byte-identical between a local
+# build and the CI one, and the archives still differ, because the zip header
+# records the building OS (`create_system` 3 = Unix on CI, 0 = Windows).
+# Comparing digests of a local rebuild therefore cannot pass; testing CI's own
+# file can.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 jobs:
   test:
@@ -26,6 +36,14 @@ jobs:
   publish:
     needs: test
     runs-on: ubuntu-latest
+    env:
+      # Fixed so that the build of a dispatch and the build of the tag that
+      # follows it agree. Whether they agree is NOT assumed: the acceptance
+      # procedure dispatches twice and compares the digests printed below
+      # before any claim of reproducibility is made, and if they differ the
+      # fallback is a member-by-member comparison, which v0.8.0 measured as
+      # reachable on all 28 members.
+      SOURCE_DATE_EPOCH: "1767139200"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
@@ -33,7 +51,25 @@ jobs:
           python-version: "3.12"
       - run: pip install build twine
       - run: python -m build
-      - run: twine upload dist/*
+      # The digests go in the log, so the file fetched from the run artifact
+      # can be checked against what the builder saw, and so the tag build can
+      # be compared with the dispatch build that acceptance ran on.
+      - name: record what was built
+        run: |
+          set -euo pipefail
+          ls -l dist/
+          sha256sum dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+      # A dispatch builds and stops. Only a tag publishes, so running this
+      # workflow by hand cannot put a file on PyPI, where nothing can be
+      # replaced once uploaded.
+      - name: upload to PyPI
+        if: startsWith(github.ref, 'refs/tags/')
+        run: twine upload dist/*
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.CE_Publish }}
