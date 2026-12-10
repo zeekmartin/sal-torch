@@ -1,6 +1,43 @@
 # Changelog
 
-## [0.8.0]: not yet tagged
+## [0.8.1]: not yet tagged
+
+A patch release with one defect behind it and the rest of the v0.8.1 items
+that were already declared. It is cut from the `v0.8.0` tag rather than from
+`main`, because `main` carries a new public module and the docstring changes
+that reference it, and a patch release does not ship new surface. That is the
+house practice `.github/workflows/ci.yml` records from v0.7.1.
+
+- **`slice_heads()` could not slice a llama-family model at all.** The fix.
+  Llama-style attention reshapes the attention output using an attribute that
+  records the full attention width, and the retargeting step rewrote the head
+  count without rewriting it, so the sliced model raised on its first forward:
+  `RuntimeError: shape '[1, 6, 32]' is invalid for input of size 96`, measured
+  on a Qwen2 module of 8 heads sliced to 4. This hit multi-head attention too,
+  so every llama-family MHA decoder was affected, not only grouped-query ones,
+  which were refused for a different reason and so hid it. Whether an attribute
+  means the attention width is now **measured** against `old_n * head_dim`
+  rather than read off its name, and a test asserts an attribute that happens
+  to carry another value is left alone.
+- **Line endings: `*.py` and `*.md` keep LF.** Declared as a v0.8.1 item in
+  `ROADMAP.md`. A Windows checkout smudged to CRLF and then differed from
+  what CI builds for the same code: 21 of the v0.8.0 wheel's 28 members, in
+  line endings only. With the rules in place every member is byte-identical.
+  It does not make the archives identical and is not claimed to: the zip
+  header's `create_system` byte records the building OS.
+- **`CLAUDE.md` is no longer in the sdist.** It is the agent-instruction file
+  for this repository and nothing in a published artifact reads it. Measured
+  on the published `sal_torch-0.8.0.tar.gz`: it was in there.
+- **`publish.yml` can build without publishing.** `workflow_dispatch` plus an
+  uploaded `dist/*` artifact, with `twine upload` guarded to tag refs, so the
+  release acceptance can run against the wheel CI builds instead of a local
+  rebuild. This is the remaining half of the line-ending item, which
+  `ROADMAP.md` describes as a change of practice rather than a line of
+  configuration.
+- **`scripts/verify_published_wheel.py` no longer accuses the wheel of a
+  breach its own probe caused.**
+
+## [0.8.0]: released 2026-12-01
 
 **The theme is one sentence: the package can now do what the papers say it
 does.** Every item below is something this project measured and published

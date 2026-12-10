@@ -1077,6 +1077,45 @@ its own published figures. Nothing measured depends on these.
   v0.8.0 is the instrument that would say whether the v0.4.0 finding still
   holds, and it should be run before any of this is designed.
 
+### v0.8.1: the llama-family slicing fix, and the artifact CI builds
+
+**Scope, fixed before the branch was cut.** A patch release carries the
+defect fix and the items already declared for v0.8.1, nothing else. It is cut
+from the `v0.8.0` tag, not from `main`: `main` carries a new public module
+(`sal/kv_groups.py`) and the docstring change that references it, and new
+surface does not ship in a patch. `.github/workflows/ci.yml` records the same
+practice from v0.7.1, where main held pruners the patch must not ship, and
+runs on `release-*` for exactly this.
+
+1. **`slice_heads()` on a llama-family model raised on its first forward.**
+   The reason this release exists. Llama-style attention reshapes the
+   attention output with an attribute holding the full attention width;
+   retargeting rewrote the head count and left that attribute at the old
+   width, so the sliced model died with `RuntimeError: shape '[1, 6, 32]' is
+   invalid for input of size 96` (measured, Qwen2 module, 8 heads sliced to
+   4). It hit the multi-head path too, so **every llama-family MHA decoder
+   could not be sliced at all** in 0.8.0 — grouped-query models were refused
+   for an unrelated reason, which is why two releases did not notice.
+2. **`*.py` and `*.md text eol=lf`.** The item above, both halves.
+3. **`CLAUDE.md` out of the sdist.** Measured on the published
+   `sal_torch-0.8.0.tar.gz`: hatchling takes root files, and the published
+   sdist carried this repository's agent-instruction file, which nothing in a
+   published artifact reads.
+4. **`publish.yml` builds without publishing.** `workflow_dispatch`, an
+   uploaded `dist/*` artifact and the sha256 of each file in the log, with
+   `twine upload` guarded to tag refs. This is the "change of practice" half
+   of item 2: the acceptance now runs against **the wheel CI built**, fetched
+   from the run, rather than a local rebuild whose digest cannot match.
+   `SOURCE_DATE_EPOCH` is pinned so a dispatch build and the tag build can
+   agree, and whether they do is **verified by dispatching twice and
+   comparing the printed digests** before anything relies on it.
+5. **The acceptance is pre-registered, as for v0.8.0**, and it physically
+   slices: a llama-family MHA decoder through the public `slice_heads()`, and
+   a grouped-query decoder through the commercial extension's group-aware
+   slicer, each checked against the masked model at the same head selection
+   under the tolerance the shipped code itself applies. A failure is a
+   release blocker, not a new number.
+
 ### Still open after v0.8.0
 
 - **Head slicing at key/value-group granularity.** `slice_heads()` refuses a
