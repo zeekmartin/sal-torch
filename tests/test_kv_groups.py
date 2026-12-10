@@ -180,6 +180,28 @@ def test_a_head_outside_the_layout_is_refused():
 # the test that the mapping describes the model.
 # ---------------------------------------------------------------------------
 def _tiny_gqa(num_heads=8, num_kv=2, hidden=32):
+    # The claim under measurement is a claim about `transformers`' own
+    # `repeat_kv` ordering, so the measurement cannot run without
+    # `transformers`, and `.github/workflows/ci.yml` installs only
+    # `[dev,reports,crypto]`, which does not carry it. Measured: ci run
+    # 48497938032 on `main` failed here with `ModuleNotFoundError: No module
+    # named 'transformers'`, 3 failed against 807 passed.
+    #
+    # So these three tests skip where it is absent, the same way
+    # `test_quantize_grouped.py` skips the assertion that needs the published
+    # script. This is a skip, not a source assertion standing in for a run:
+    # cardinal rule 11 forbids the substitution, and nothing above this line
+    # pretends to cover the ordering. The fourteen tests above measure the
+    # mapping's arithmetic and run everywhere; the ordering itself is measured
+    # wherever `transformers` is installed -- a developer checkout and the
+    # cluster's CPU test job -- and is unmeasured in GitHub CI. Restating
+    # `repeat_kv` here to make it run would measure the restatement's own
+    # assumption about contiguity, which is the thing in question.
+    pytest.importorskip(
+        "transformers",
+        reason="the query-to-KV-group ordering is a claim about "
+               "transformers' repeat_kv and cannot be measured without it",
+    )
     from transformers import Qwen2Config, Qwen2ForCausalLM
     cfg = Qwen2Config(vocab_size=32, hidden_size=hidden,
                       intermediate_size=hidden * 2, num_hidden_layers=1,
