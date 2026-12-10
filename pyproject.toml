@@ -58,7 +58,18 @@ packages = ["sal"]
 # loads `CORRECTIONS.json` out of it, and the test suite shipped inside the
 # sdist would fail without it.
 [tool.hatch.build.targets.sdist]
-exclude = ["/results/gate_v070_*"]
+exclude = [
+    "/results/gate_v070_*",
+    # `CLAUDE.md` is this repository's agent-instruction file, not
+    # documentation for anyone installing the package, and hatchling put it
+    # in the sdist because it sits at the root. It has no reader there: pip
+    # does not read it, no module imports it, and no test opens it. It is
+    # excluded because a working file for whoever develops here does not
+    # belong in a published artifact, and because an sdist is permanent
+    # once uploaded while a repository file can be corrected. Measured on
+    # the published `sal_torch-0.8.0.tar.gz`: the file was in it.
+    "/CLAUDE.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
