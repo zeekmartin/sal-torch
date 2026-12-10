@@ -3,7 +3,9 @@
 Measured 2026-11-20 on commit 7efca3ab29b0, package hash 9e72ad35717ddd14.
 Moved here rather than overwritten, because the second batch writes the same
 output directories and measured data is never destroyed. These cells ARE the
-evidence for the diagnosis in sal-torch-pro/docs/V070_GATE_DIAGNOSIS.md.
+evidence for the gate's first-batch diagnosis, which is held outside this
+repository; a release engineer who needs it should ask the owner rather than
+look for it here.
 
 What they measured, and why they are superseded:
 
