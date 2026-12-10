@@ -1110,11 +1110,17 @@ runs on `release-*` for exactly this.
    agree, and whether they do is **verified by dispatching twice and
    comparing the printed digests** before anything relies on it.
 5. **The acceptance is pre-registered, as for v0.8.0**, and it physically
-   slices: a llama-family MHA decoder through the public `slice_heads()`, and
-   a grouped-query decoder through the commercial extension's group-aware
-   slicer, each checked against the masked model at the same head selection
-   under the tolerance the shipped code itself applies. A failure is a
-   release blocker, not a new number.
+   slices: a llama-family MHA decoder through the public `slice_heads()`,
+   checked against the masked model at the same head selection under the
+   tolerance this package's own code applies -- `atol + rtol * |reference|`
+   at the 1e-5 defaults `slice_heads()` already documents, not a number
+   chosen for the occasion. The observed deviation and its margin against
+   that tolerance are recorded, not only the verdict. A failure is a release
+   blocker, not a new number.
+
+   Why it needs a pretrained decoder and cannot be a unit test: the CPU
+   suite's fixture is a 4x8x64 GPT-2-like model, and GPT-2 does not carry
+   the attribute item 1 is about. That gap is the whole defect.
 
 ### Still open after v0.8.0
 
