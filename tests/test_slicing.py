@@ -212,3 +212,57 @@ def test_an_attribute_that_is_not_the_attention_width_is_left_alone(
     _retarget(mod, 8, 4, 8)
     assert mod.hidden_size == 4 * 8
 
+
+
+def test_verification_moves_the_batch_to_the_MODELS_device(tiny_model, probe_data):
+    """**The executable floor for a defect only a GPU can show.**
+
+    `_forward_logits` fed the caller's batch straight to the model. With the
+    model on a GPU and the batch on the CPU that raises from the token
+    embedding's index_select, before any slicing code runs, and it is what a
+    user gets from `slice_heads(..., verify=...)` on a GPU model with an
+    ordinary CPU-built dataset.
+
+    On a CPU-only runner `.to("cpu")` is a no-op, so this cannot reproduce
+    the fault. What it CAN do is execute the path and prove the move
+    happens: the batch the model receives is recorded by a hook, and its
+    device is asserted against the model's own. On a GPU runner the same
+    test is the real one. See `test_verification_on_a_GPU_model_with_a_CPU_
+    batch` below for the reproduction; the campaign that found it runs the
+    same path on a real accelerator.
+    """
+    import sal.slicing as S
+
+    seen = {}
+
+    def spy(mod, args, kwargs):
+        ids = kwargs.get("input_ids", args[0] if args else None)
+        if isinstance(ids, torch.Tensor):
+            seen["device"] = ids.device
+        return None
+
+    h = tiny_model.register_forward_pre_hook(spy, with_kwargs=True)
+    try:
+        S._forward_logits(tiny_model, probe_data[0])
+    finally:
+        h.remove()
+
+    assert "device" in seen, (
+        "the model was never called, so this test proves nothing about the "
+        "device of what it received")
+    assert seen["device"] == next(tiny_model.parameters()).device
+
+
+@pytest.mark.integration
+def test_verification_on_a_GPU_model_with_a_CPU_batch(tiny_model, probe_data):
+    """The reproduction. Marked integration because it needs an accelerator;
+    it is the only form in which this defect is visible, and the CPU test
+    above is its executable floor rather than its substitute."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs an accelerator: on CPU the move is a no-op and "
+                    "the fault cannot be reproduced at all")
+    import sal.slicing as S
+    gpu = tiny_model.to("cuda")
+    cpu_batch = {k: v.to("cpu") for k, v in probe_data[0].items()}
+    out = S._forward_logits(gpu, cpu_batch)
+    assert out.device.type == "cuda"
