@@ -265,7 +265,7 @@ def test_verification_moves_the_batch_to_the_MODELS_device(tiny_model, probe_dat
 
     h = tiny_model.register_forward_pre_hook(spy, with_kwargs=True)
     try:
-        S._forward_logits(tiny_model, dict(probe_data))
+        S._forward_logits(tiny_model, probe_data[0])
     finally:
         h.remove()
 
@@ -285,6 +285,6 @@ def test_verification_on_a_GPU_model_with_a_CPU_batch(tiny_model, probe_data):
                     "the fault cannot be reproduced at all")
     import sal.slicing as S
     gpu = tiny_model.to("cuda")
-    cpu_batch = {k: v.to("cpu") for k, v in dict(probe_data).items()}
+    cpu_batch = {k: v.to("cpu") for k, v in probe_data[0].items()}
     out = S._forward_logits(gpu, cpu_batch)
     assert out.device.type == "cuda"
