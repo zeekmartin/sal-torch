@@ -8,6 +8,34 @@ that were already declared. It is cut from the `v0.8.0` tag rather than from
 that reference it, and a patch release does not ship new surface. That is the
 house practice `.github/workflows/ci.yml` records from v0.7.1.
 
+- **Slicing verification refused a correctly sliced float32 model.** The
+  relative term of the verification threshold was `1e-5` at every precision,
+  and for float32 that is about a factor of three too tight. Measured on LUMI
+  (job 24517283), SmolLM2-1.7B, 8 of 32 query heads removed from every one of
+  24 layers, three input batches:
+  - at **float64 the sliced model and the masked reference agree EXACTLY**:
+    max abs deviation **0.0**, bit-identical, on 3/3 batches. Slicing and
+    masking are the same arithmetic in a different order, so this is what
+    correct bookkeeping looks like;
+  - at **float32** the worst deviation is **7.4887e-04 at a reference scale of
+    23.053**, i.e. **3.2e-5 relative** (the other two batches read 7.0095e-05
+    and 8.821e-05).
+
+  The shipped threshold for that model was `1e-5 + 1e-5*23.053 = 2.4053e-04`,
+  **below the deviation a correct slicer produces**, so `CompressionPipeline`
+  raised `SlicingError` on a sound model. It passes `verify_input`
+  unconditionally and has no way to turn it off, so the whole
+  prune-and-slice path was blocked for float32 decoders of this size.
+
+  `rtol` now defaults to the **measured** figure for the model's precision:
+  `1e-5` at float64, unchanged and still strict, and `1e-4` otherwise, a
+  margin of about **3** on the measured worst case. A bookkeeping fault moves
+  outputs by O(0.1) relative, three orders of magnitude further out, and a
+  test asserts that ten times the measured deviation still raises. An
+  explicit `rtol` is honoured, including a tighter one.
+
+  The deviation grows with the depth and the width of the reductions, which
+  this does not model; a depth- and width-aware form is a 0.9.0 item.
 - **`slice_heads()` could not slice a llama-family model at all.** The fix.
   Llama-style attention reshapes the attention output using an attribute that
   records the full attention width, and the retargeting step rewrote the head

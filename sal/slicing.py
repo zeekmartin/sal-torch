@@ -194,7 +194,8 @@ def _check_uniform(by_layer: dict, num_layers: int, num_heads: int) -> int:
 
 
 def slice_heads(model: nn.Module, heads_to_remove, verify_input=None,
-                atol: float = 1e-5, rtol: float = 1e-5, inplace: bool = False) -> nn.Module:
+                atol: float = 1e-5, rtol: float = None,
+                inplace: bool = False) -> nn.Module:
     """Physically remove ``heads_to_remove`` from ``model``'s attention weights.
 
     ``heads_to_remove`` is an iterable of ``(layer, head)`` pairs. The same number
@@ -202,7 +203,13 @@ def slice_heads(model: nn.Module, heads_to_remove, verify_input=None,
 
     Pass ``verify_input`` (a batch dict or tensor the model accepts) to check the
     sliced model against the equivalent masked model before returning; a mismatch
-    beyond ``atol`` raises rather than handing back a quietly wrong model.
+    beyond ``atol + rtol * max|reference|`` raises rather than handing back a
+    quietly wrong model.
+
+    ``rtol=None`` takes the measured default for the model's precision: 1e-5 at
+    float64, where slicing and masking agree exactly, and 1e-4 otherwise, which
+    is a margin of about three on the worst float32 deviation measured. Pass a
+    value to override it, including a tighter one.
 
     Returns a new model unless ``inplace=True``.
     """
@@ -367,22 +374,69 @@ def _forward_logits(model, batch):
         model.train(was_training)
 
 
-def _verify_against(sliced, reference, batch, atol: float, rtol: float = 1e-5):
+#: The relative term the verification uses when the caller does not name one,
+#: **by dtype, and measured**.
+#:
+#: The old single default was 1e-5 for every precision, and it was wrong for
+#: float32 by about a factor of three. Measured 2026-12-15 on LUMI, SmolLM2-1.7B,
+#: 8 of 32 query heads removed from every one of 24 layers, three input batches:
+#:
+#: * at **float64 the sliced model and the masked reference agree EXACTLY**:
+#:   max abs deviation **0.0**, bit-identical, on 3/3 batches. Slicing and
+#:   masking are the same arithmetic in a different order, so this is what
+#:   correct bookkeeping looks like and float64 stays strict.
+#: * at **float32** the worst deviation over the same three batches is
+#:   **7.4887e-04 at a reference scale of 23.053**, i.e. **3.2e-5 relative**.
+#:   The other two batches read 7.0095e-05 and 8.821e-05.
+#:
+#: 1e-4 is therefore a margin of about **3** on the measured worst case, and
+#: the figure it replaces sat *below* that case: the shipped threshold for
+#: that model was 1e-5 + 1e-5*23.053 = 2.4053e-04 against a deviation of
+#: 7.4887e-04, so `CompressionPipeline` raised SlicingError on a correctly
+#: sliced model. That is the defect this fixes, not a loosening for its own
+#: sake.
+#:
+#: A bookkeeping fault is still caught with room to spare: mis-set head counts
+#: reshape the tensor and move outputs by O(0.1) relative, three orders of
+#: magnitude above this. The deviation grows with the depth and the width of
+#: the reductions, which this does not yet model; a depth- and width-aware
+#: form is a 0.9.0 item.
+_DEFAULT_RTOL = {torch.float64: 1e-5}
+_DEFAULT_RTOL_OTHER = 1e-4
+
+
+def _default_rtol(dtype) -> float:
+    """The measured relative term for ``dtype``.
+
+    Used only when the caller passes no ``rtol``. An explicit value is always
+    honoured, including a tighter one: a default that silently overrode a
+    caller's own figure would be worse than the figure it replaces.
+    """
+    return _DEFAULT_RTOL.get(dtype, _DEFAULT_RTOL_OTHER)
+
+
+def _verify_against(sliced, reference, batch, atol: float, rtol: float = None):
     """Compare against the masked reference with ``torch.allclose`` semantics.
 
     A purely absolute tolerance cannot work across model scales. Slicing narrows
     the reductions feeding every matmul (for GPT-2, 768 terms become 576), so the
-    result differs from the masked model by float reassociation alone — about
-    9e-5 on logits of magnitude ~40, which is ~2e-6 relative. A genuine
+    result differs from the masked model by float reassociation alone. A genuine
     bookkeeping bug is not subtle by comparison: mis-set head counts reshape the
     tensor and shift outputs by O(0.1) relative. Scaling the threshold by the
-    reference magnitude separates the two; a flat 1e-5 would just fail on every
-    real model.
+    reference magnitude separates the two; a flat absolute tolerance would just
+    fail on every real model.
+
+    ``rtol=None`` takes the measured default for the reference's dtype: see
+    ``_DEFAULT_RTOL``. The reference's dtype is read **before** the comparison
+    casts anything to float32, because the question is what precision the model
+    computed in, not what precision the comparison runs in.
     """
     got = _forward_logits(sliced, batch)
     if got.shape != reference.shape:
         raise SlicingError(f"Sliced model output shape {tuple(got.shape)} != masked "
                            f"reference {tuple(reference.shape)}.")
+    if rtol is None:
+        rtol = _default_rtol(reference.dtype)
     diff = (got.float() - reference.float()).abs().max().item()
     scale = reference.float().abs().max().item()
     threshold = atol + rtol * scale
