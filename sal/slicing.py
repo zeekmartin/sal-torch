@@ -324,6 +324,24 @@ def _masked_reference(model, by_layer: dict, num_heads: int, batch):
 
 
 def _forward_logits(model, batch):
+    # **The batch goes to the model's device, not the caller's.**
+    #
+    # Without this, a model on a GPU and a batch built on the CPU raise
+    # "Expected all tensors to be on the same device, but found at least two
+    # devices, cuda:0 and cpu" from the token embedding's index_select,
+    # before any slicing code is reached. That is what a user gets from
+    # `slice_heads(..., verify=...)` on a GPU model with a CPU dataset, which
+    # is the ordinary case: a dataset is built on the CPU and the model is
+    # moved to the accelerator.
+    #
+    # The rest of the package already did this. `pipeline._probe_batch` and
+    # `robustness._evaluate` both call `_to_dev`; this function, reached from
+    # `_masked_reference`, did not, so the verification half of slicing was
+    # the one path that assumed the caller had matched devices. The CPU unit
+    # suite cannot see the difference, because `.to("cpu")` on a CPU tensor
+    # is a no-op, which is why it survived.
+    from sal.fi import _to_dev
+    batch = _to_dev(batch, next(model.parameters()).device)
     was_training = model.training
     model.eval()
     try:
