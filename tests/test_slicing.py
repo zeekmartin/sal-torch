@@ -288,3 +288,98 @@ def test_verification_on_a_GPU_model_with_a_CPU_batch(tiny_model, probe_data):
     cpu_batch = {k: v.to("cpu") for k, v in probe_data[0].items()}
     out = S._forward_logits(gpu, cpu_batch)
     assert out.device.type == "cuda"
+
+
+# ------------------------------------------- the measured verify tolerance
+
+class _Fixed(torch.nn.Module):
+    """A model whose forward returns a tensor we choose.
+
+    `_verify_against` calls `_forward_logits(sliced, batch)`, so the only way
+    to EXECUTE the real threshold arithmetic against a chosen deviation is to
+    choose what the sliced model returns. Nothing here is mocked: the
+    comparison, the scale, the threshold and the raise are the shipped code.
+    """
+
+    def __init__(self, out):
+        super().__init__()
+        self.out = out
+        self.p = torch.nn.Parameter(torch.zeros(1))
+
+    def forward(self, **kw):
+        return self.out
+
+
+def _verify(diff_abs, scale=23.053, dtype=torch.float32, **kw):
+    """Run the shipped check on a reference of `scale` with `diff_abs` added."""
+    import sal.slicing as S
+
+    ref = torch.full((1, 2, 4), scale, dtype=dtype)
+    got = ref.clone()
+    got[0, 0, 0] = scale + diff_abs
+    return S._verify_against(_Fixed(got), ref, {"input_ids": torch.zeros(1, 2,
+                                                dtype=torch.long)},
+                             atol=1e-5, **kw)
+
+
+def test_the_MEASURED_float32_deviation_PASSES_the_new_threshold():
+    """**The defect this fixes.**
+
+    LUMI job 24517283, SmolLM2-1.7B, 8 of 32 query heads from each of 24
+    layers, three batches: worst float32 deviation **7.4887e-04 at a
+    reference scale of 23.053**, i.e. 3.2e-5 relative. The old shipped
+    threshold was 1e-5 + 1e-5*23.053 = 2.4053e-04, so `CompressionPipeline`
+    raised `SlicingError` on a correctly sliced model. float64 on the same
+    comparison agrees EXACTLY (0.0 on 3/3), which is how we know the
+    bookkeeping was never the fault.
+    """
+    _verify(7.4887e-04)                      # must not raise
+
+
+def test_a_deviation_TEN_TIMES_LARGER_still_raises():
+    """A margin of about three, not a blank cheque. Ten times the measured
+    worst case is 7.4887e-03 against a threshold of 1e-5 + 1e-4*23.053 =
+    2.3063e-03, so it still raises, and a real bookkeeping fault moves
+    outputs by O(0.1) relative, three orders of magnitude further out."""
+    with pytest.raises(SlicingError) as e:
+        _verify(7.4887e-03)
+    assert "max abs diff" in str(e.value)
+
+
+def test_float64_is_UNCHANGED_and_still_strict():
+    """At float64 slicing and masking are the same arithmetic and were
+    measured bit-identical, so nothing there needs loosening. The same
+    deviation that passes at float32 must raise at float64."""
+    import sal.slicing as S
+
+    assert S._default_rtol(torch.float64) == 1e-5
+    assert S._default_rtol(torch.float32) == 1e-4
+    assert S._default_rtol(torch.bfloat16) == 1e-4
+    with pytest.raises(SlicingError):
+        _verify(7.4887e-04, dtype=torch.float64)
+    _verify(0.0, dtype=torch.float64)        # exact agreement still passes
+
+
+def test_an_EXPLICIT_rtol_is_honoured_including_a_tighter_one():
+    """A default that silently overrode a caller's own figure would be worse
+    than the figure it replaces."""
+    with pytest.raises(SlicingError):
+        _verify(7.4887e-04, rtol=1e-5)
+    _verify(7.4887e-03, rtol=1e-3)
+
+
+def test_the_dtype_is_read_from_the_REFERENCE_not_the_comparison():
+    """The comparison casts both sides to float32, so reading the dtype after
+    that would make every model look like float32 and silently loosen
+    float64. The read happens before any cast."""
+    import sal.slicing as S
+
+    ref = torch.full((1, 2, 4), 23.053, dtype=torch.float64)
+    got = ref.clone()
+    got[0, 0, 0] += 7.4887e-04
+    with pytest.raises(SlicingError) as e:
+        S._verify_against(_Fixed(got), ref,
+                          {"input_ids": torch.zeros(1, 2, dtype=torch.long)},
+                          atol=1e-5)
+    # 1e-5 + 1e-5*23.053 = 2.4053e-04, the strict float64 threshold.
+    assert "0.000241" in str(e.value) or "2.41e-04" in str(e.value), str(e.value)
