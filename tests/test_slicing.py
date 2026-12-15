@@ -130,6 +130,28 @@ def test_grouped_query_attention_rejected(tiny_model):
         del tiny_model.config.num_key_value_heads
 
 
+def test_the_grouped_refusal_says_where_slicing_a_group_aligned_set_lives(
+        tiny_model):
+    """A refusal that offers nothing is a dead end.
+
+    The message names the public mapping a caller can use to find out whether
+    a selection falls on whole groups at all, and says that the slicing itself
+    is part of the commercial extension. Open-core boundary, 2026-12-01:
+    physical slicing that delivers size and speed is not in this package.
+    """
+    tiny_model.config.num_key_value_heads = 4
+    try:
+        with pytest.raises(SlicingError) as e:
+            slice_heads(tiny_model, _uniform())
+    finally:
+        del tiny_model.config.num_key_value_heads
+    msg = str(e.value)
+    assert "sal.kv_groups.kv_group_map" in msg
+    assert "commercial extension" in msg
+    # And it stays a refusal: no return value, nothing rounded.
+    assert "refuses" in msg
+
+
 def test_slice_fraction_of_heads(tiny_model):
     """Removing a single head per layer works as well as several."""
     sliced = slice_heads(tiny_model, [(layer, 0) for layer in range(4)], verify_input=_batch())

@@ -17,18 +17,21 @@
 \emergencystretch=3em
 \newcommand{\pp}{\,pp}
 \newcommand{\bysame}{D.~Martin~Venti}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
-\title{The Price of Structure:\\ Matched-Control Measurements of Transformer Compression\\ on ViT, BERT and OPT}
+\title{The Price of Structure:\\ Matched-Control Measurements of Transformer Compression,\\ from ViT, BERT and OPT to Grouped-Query Decoders}
 \author{David Martin Venti\\
 Cognitive Engineering, Switzerland\\
 ORCID: 0009-0000-6675-7821}
-\date{November 20, 2026\\[2pt]\small Preprint, \href{https://doi.org/10.5281/zenodo.24390835}{doi:10.5281/zenodo.24390835}}
+\date{Version 2, December 2026\\[2pt]\small Preprint. Version 1 (November 20, 2026): \href{https://doi.org/10.5281/zenodo.24390835}{doi:10.5281/zenodo.24390835}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 Training-time head masking has been proposed as a way to make transformers resilient to structured pruning, and earlier small-scale experiments, including our own, reported large gains. We test this at ImageNet-1k and language-model scale on AMD MI250X GPUs (ViT-B/16, BERT-base, OPT-1.3B and OPT-6.7B), with every compression cost measured against a dense control fine-tuned for the same budget on the same seed, three to ten seeds per configuration, and baselines validated against published values. Four observations follow. First, the control matters: fine-tuning alone moves ViT-B/16 accuracy by $+3.1$ points and raises OPT WikiText-2 perplexity by $0.64$ (1.3B) and $1.07$ (6.7B), effects that a comparison with the pre-trained checkpoint would attribute to pruning. Second, once a short recovery fine-tune is possible, training-time masking buys nothing: masked arms land within 0.51 points of the same pruning applied to pre-trained weights, and on BERT/GLUE at an equal budget magnitude pruning with recovery is ahead on 6 of 8 cells over ten seeds (five intervals exclude zero in its favour, one in DropHead's), while DropHead wins every cell when neither arm is recovered. Third, the cost of compression is paid for structure, not for parameters: after recovery, 50\% unstructured attention sparsity costs about 0.2 points on ViT-B/16, the size of the dense control's own seed spread, 2:4 sparsity about 0.5 points and removing 50\% of the heads 3.9 points, with the same ordering on both OPT models; every matched cost is lower at 6.7B than at 1.3B, and at 6.7B a zero-shot suite that cannot separate the two pruners at 1.3B does. Fourth, among compressions that shrink the model, removing feed-forward neurons costs less than removing attention heads at equal parameters on every model, and one-shot rankings do not predict post-recovery rankings: for FFN neuron selection the ordering reverses on 7 of 7 seeds. Measured speedups depend on batch size, device and runtime. We also report negative results for a graph-based structural diagnostic.
+
+Version 2 extends the protocol to three grouped-query decoders (Qwen2.5-1.5B, Qwen2.5-7B and Mistral-7B-v0.3) and adds three experiments. The feed-forward finding carries over with a stronger selection rule: removing 25\% of the FFN neurons chosen by an activation-aware score (Wanda) zeroes 2.6 to 4.4 times the parameters that masking half of the attention heads does, at 0.30 to 0.45 times its cost, and Wanda selection beats magnitude selection after recovery on all three models, by 8.46, 4.96 and 3.83 points of token accuracy. Slicing those neurons out speeds up a 7B model by 1.46$\times$ at batch 1 on the GPU, where ViT-B/16 gained nothing, while grouped-query attention leaves head pruning without any size gain. Weight-only 4-bit rounding needs group-wise scales, and its cost does not transfer between sizes in either direction: per-channel INT4 costs 2.8 times more at 7B than at 1.5B, and group-128 INT4 costs 1.6 times less. The family matters more: per-channel INT4 costs Mistral-7B-v0.3 0.12 nats against 1.54 for Qwen2.5-7B. Learned masks trained with a straight-through estimator beat magnitude selection over ten pre-registered seeds, but a decomposition shows that the gain comes from the selection criterion, and a pre-registered follow-up finds that Wanda selection followed by ordinary recovery beats learning the mask and then recovering, by 0.55 points for 0.55 times the compute. Recovering on in-domain data lowers every measured cost by 0.48 to 0.63 nats, each against a control trained on the same corpus. Re-running a 7B decoder at the same seed is bit-identical.
 \end{abstract}
 
 \section{Introduction}
@@ -50,6 +53,20 @@ This paper reports what happened when we tested that hypothesis at larger scale,
 
 (6) Negative results for a graph-based structural diagnostic, the Fragility Index, as a router, a selector and a drift alarm (Section~\ref{sec:fi}).
 
+\paragraph{What version 2 adds.} The models of version 1 predate grouped-query attention, gated feed-forward blocks and activation-aware pruning criteria. Version 2 applies the same protocol to three current decoders and adds the following.
+
+(7) A cost atlas for Qwen2.5-1.5B, Qwen2.5-7B and Mistral-7B-v0.3: heads, FFN neurons, 2:4 sparsity and weight-only quantization, each against a matched control, with measured size and latency for the FFN arms that can be sliced (Section~\ref{sec:decoders}).
+
+(8) A comparison of Wanda and magnitude selection of FFN neurons at three model sizes (Section~\ref{sec:decoders}).
+
+(9) The effect of the recovery corpus, and whether a cost ordering measured on one model family transfers to another (Section~\ref{sec:recoverydata}).
+
+(10) A ten-seed, pre-registered test of learned masks against scored selection, with a decomposition that separates the selection criterion from what is trained (Section~\ref{sec:learned}).
+
+(11) Method results: a measured same-seed floor of exactly zero on a 7B decoder, an explicit statement of what a seed varies, and learning gates derived from measured noise (Sections~\ref{sec:protocol} and~\ref{sec:decoders}), together with a first calibration of a behavioural check meant to tell a modified artifact from a re-trained one (Section~\ref{sec:identity}).
+
+Sections~\ref{sec:masking} to~\ref{sec:latency} and Section~\ref{sec:fi} are unchanged from version 1 except for cross-references; the discussion and limitations are updated.
+
 \section{Related work}
 \label{sec:related}
 
@@ -59,7 +76,9 @@ This paper reports what happened when we tested that hypothesis at larger scale,
 
 \paragraph{Large language models.} SparseGPT \cite{frantar2023sparsegpt} and Wanda \cite{sun2024wanda} prune LLMs in one shot, unstructured or N:M. Structured LLM pruning includes LLM-Pruner \cite{ma2023llmpruner}, SliceGPT \cite{ashkboos2024slicegpt} and Sheared LLaMA \cite{xia2024sheared}, which use recovery or continued pre-training after pruning. N:M sparsity has hardware support on recent NVIDIA GPUs \cite{mishra2021accelerating,zhou2021nm}.
 
-\paragraph{Quantization.} Quantization-aware training \cite{jacob2018quantization} and post-training methods such as GPTQ \cite{frantar2023gptq} and LLM.int8() \cite{dettmers2022llmint8} are complementary to pruning; here we only use a simulated INT4 round trip as a robustness check.
+\paragraph{Quantization.} Quantization-aware training \cite{jacob2018quantization} and post-training methods such as GPTQ \cite{frantar2023gptq}, AWQ \cite{lin2024awq} and LLM.int8() \cite{dettmers2022llmint8} are complementary to pruning, and several of them use group-wise scales for 4-bit weights. We do not evaluate these methods: version 1 uses a simulated INT4 round trip as a robustness check, and version 2 measures plain round-to-nearest rounding, per channel and in groups of 128, as a baseline against the matched control.
+
+\paragraph{Decoders and learned masks.} The decoders of version 2 \cite{qwen2025qwen25,jiang2023mistral,allal2025smollm2} use grouped-query attention \cite{ainslie2023gqa}, in which several query heads share one key/value head, so removing a query head does not shrink the key/value projections. Learned masks train a gate per structure, usually through a straight-through estimator \cite{bengio2013ste}; MaskLLM \cite{fang2024maskllm} learns 2:4 masks for LLMs end to end. Our test asks a narrower question than these methods do: whether learning the selection beats scoring it once both are followed by the same recovery.
 
 \paragraph{Evaluation variance.} Seed and data-order variance can exceed the effects being reported \cite{dodge2020finetuning,bouthillier2021variance,henderson2018matters}. We report every figure with its seed spread and use Wilson intervals \cite{wilson1927probable} for rates.
 
@@ -68,7 +87,7 @@ This paper reports what happened when we tested that hypothesis at larger scale,
 
 \paragraph{Models and data.} ViT-B/16 \cite{dosovitskiy2021vit} (\url{google/vit-base-patch16-224}) on ImageNet-1k \cite{russakovsky2015imagenet}, using an openly available 256-pixel resized copy (Hugging Face \url{evanarlian/imagenet_1k_resized_256}, revision \texttt{8de107e}; the SHA-256 of the evaluated validation tensor is archived) with the model's own normalisation $(x/255-0.5)/0.5$; on this copy the pre-trained checkpoint reads 78.44\% top-1 on the 50{,}000 validation images, below the value reported under the original preprocessing. An I-JEPA ViT-H/14 encoder (631M parameters) \cite{assran2023ijepa} with continued self-supervised pre-training on the same data, scored by linear probe. BERT-base \cite{devlin2019bert} on four GLUE tasks \cite{wang2019glue} (SST-2, MRPC, QNLI, MNLI). OPT-1.3B \cite{zhang2022opt}, calibrated and recovered on the first shard of C4 \cite{raffel2020t5}, evaluated by perplexity on raw WikiText-2 \cite{merity2017wikitext} (non-overlapping 2048-token windows, float32) and on seven zero-shot tasks with lm-evaluation-harness 0.4.9 \cite{gao2024lmeval}: BoolQ \cite{clark2019boolq}, RTE \cite{wang2019glue}, HellaSwag \cite{zellers2019hellaswag}, WinoGrande \cite{sakaguchi2020winogrande}, ARC-Easy and ARC-Challenge \cite{clark2018arc} and OpenBookQA \cite{mihaylov2018openbookqa}. OPT-6.7B is calibrated, recovered and evaluated by perplexity in the same way, and its one-shot models on the same seven tasks. A one-shot probe also covers DeiT-small \cite{touvron2021deit}, DINOv2-large \cite{oquab2023dinov2} and Phi-2.
 
-\paragraph{Compute.} Jobs ran on LUMI-G with PyTorch 2.5.1 on ROCm 6.2 \cite{paszke2019pytorch} and Hugging Face transformers \cite{wolf2020transformers}. All experiments except the OPT-6.7B recoveries used one Graphics Compute Die (GCD) of an AMD Instinct MI250X; the OPT-6.7B recoveries ran sharded over four GCDs with FSDP (\texttt{SHARD\_\allowbreak GRAD\_\allowbreak OP}) and activation checkpointing, on nodes allocated exclusively with eight GCDs. Training and recovery run under bfloat16 autocast and ViT scoring under float16 autocast. INT4 is a simulated symmetric per-channel weight round trip, since no native 4-bit library was available on ROCm. The campaign used 2{,}782.2 GCD-hours over 817 jobs (1{,}391.1 GPU-hours as billed, one GPU being one MI250X module of two GCDs): 72.1\% produced the reported results, 0.7\% went to gates and validation, and 27.1\% to jobs that failed, were cancelled, or were withdrawn or superseded.
+\paragraph{Compute.} Jobs ran on LUMI-G with PyTorch 2.5.1 on ROCm 6.2 \cite{paszke2019pytorch} and Hugging Face transformers \cite{wolf2020transformers}. All experiments except the OPT-6.7B recoveries used one Graphics Compute Die (GCD) of an AMD Instinct MI250X; the OPT-6.7B recoveries ran sharded over four GCDs with FSDP (\texttt{SHARD\_\allowbreak GRAD\_\allowbreak OP}) and activation checkpointing, on nodes allocated exclusively with eight GCDs. Training and recovery run under bfloat16 autocast and ViT scoring under float16 autocast. INT4 is a simulated symmetric per-channel weight round trip, since no native 4-bit library was available on ROCm. The campaign used 2{,}782.2 GCD-hours over 817 jobs (1{,}391.1 GPU-hours as billed, one GPU being one MI250X module of two GCDs): 72.1\% produced the reported results, 0.7\% went to gates and validation, and 27.1\% to jobs that failed, were cancelled, or were withdrawn or superseded. The decoder experiments of version 2 ran on the same stack; the 7B recoveries were sharded with FSDP over four ranks on exclusively allocated nodes, in full sharding, with the checkpoint gathered on one rank and its shapes verified before saving. Between the two versions the campaign used 336.4 billed GPU-hours over 685 jobs, of which 37.9 (11.3\%) went to 131 jobs that returned no result.
 
 \paragraph{Pruning and recovery.} Head pruning physically removes heads; FFN pruning removes intermediate neurons. Unstructured and 2:4 sparsity use our implementations of SparseGPT and Wanda, checked layer by layer against the reference implementations (SparseGPT commit \texttt{147d2159}, Wanda commit \texttt{8e8fc87b}; identical zero patterns for both pruners at 50\% and 2:4; weights within $10^{-6}$ for Wanda and $10^{-5}$ for SparseGPT; 13 of 13 tests, CPU, one calibration set). This establishes that the pruning arithmetic matches the reference code; end-to-end agreement is checked separately by the perplexity gates below. During recovery, sparse masks are enforced with a gradient hook and a final re-application; measured sparsity drift was exactly zero on every run. Within each model family, recovery uses the same optimizer, schedule and data order for every arm and for the dense control. ViT-B/16: AdamW, learning rate $5\times10^{-5}$ for the backbone and $10^{-3}$ for the classification head, weight decay 0.05, linear warm-up over 5\% of the steps then cosine decay, batch 64 for training and 128 for evaluation. OPT-1.3B: AdamW without weight decay, one-cycle schedule with maximum learning rate $10^{-5}$ and 10\% warm-up, batches of $4\times2048$ tokens for 32M tokens. BERT-base: learning rate $2\times10^{-5}$, batch 32, maximum length 128, 3 epochs of training and 2 of recovery. I-JEPA: frozen target encoder, learning rate $5\times10^{-6}$, 10\% warm-up then cosine decay.
 
@@ -103,6 +122,29 @@ OPT-6.7B, WikiText-2 ppl & pre-trained & 10.860 & -- & -- \\
 \paragraph{Gates and reporting.} Each experiment first ran a short gate job that had to reproduce a known value: the dense ImageNet-1k accuracy, or the published OPT perplexities \cite{frantar2023sparsegpt}. At 1.3B the dense model reads 14.624 (published 14.62) and SparseGPT 50\% 17.72 (published 17.46, within a band fixed before the run); our Wanda 50\% one-shot perplexity, 18.36 over three calibration seeds, is within 0.06 of reported reproductions. At 6.7B the dense model reads 10.860 (published 10.86), SparseGPT 50\% 11.68 (11.55), SparseGPT 2:4 14.01 (14.20) and magnitude 50\% 969.0 (969), all within bands fixed before the run. Our calibration statistics are accumulated from the dense model rather than sequentially through the already-pruned layers as in the reference implementations; the two calibration-sensitive 6.7B cells land one above and one below the published values, within 0.2 perplexity, so we see no systematic effect of that choice but cannot exclude one. Before the 6.7B campaign, a gate on OPT-1.3B compared sharded and single-GCD recovery. Its first version compared absolute perplexity and failed: the dense control landed 0.27 below the single-GCD value, outside a band of 0.24, and one arm produced no result. Its second version compared matched costs and passed on 4 of 4 cells, the widest at 41\% of that arm's seed spread; since every reported figure is a cost, a shift common to an arm and its control cancels.
 
 The harness has its own noise floors, which bound every claim below. Repeating the same recipe at the same seed moves the ViT dense control by 0.04 to 0.17 points (four pairs), and the same checkpoint scored on seven image orderings varies by 3 images out of 50{,}000 (0.006 points) under float16 autocast; we therefore compare within a seed. Pruning the same OPT-6.7B arm at the same seed on four GCDs and on one gives bit-identical one-shot perplexities for 12 of 18 cells; the 6 that move are all SparseGPT cells, by at most $10^{-3}$, plausibly through the reduction order of its accumulated Hessian. A seed spread (max minus min) is reported for figures with fewer than ten seeds, and intervals only for the ten-seed cells. Six earlier measurements were withdrawn, each with the measurement that forced it, and are listed in the archive; among them one self-supervised run whose training target was computed from the live weights and whose control arm collapsed. None enters the results.
+
+\paragraph{Decoders (version 2).} Qwen2.5-1.5B, Qwen2.5-7B \cite{qwen2025qwen25} and Mistral-7B-v0.3 \cite{jiang2023mistral} are fine-tuned and recovered on WikiText-103 \cite{merity2017wikitext} in windows of 2048 tokens (Mistral-7B-v0.3 under its own tokenizer), and evaluated on 64 fixed windows of the WikiText-103 test split, which is also the WikiText-2 test split (131{,}008 scored tokens), by loss in nats, perplexity and teacher-forced next-token accuracy. The three models have 12 query heads over 2 key/value heads, 28 over 4 and 32 over 8. Every recipe holds weights in float32 and runs under bfloat16 autocast, with eager attention, non-reentrant activation checkpointing, no key/value cache and chunked evaluation; latency is measured separately in float32 without autocast. The dense control of each seed is fine-tuned for 2{,}000{,}000 tokens at batch 4, and each arm prunes the pre-trained checkpoint and then receives the same recovery: same data and order, optimizer, schedule, token budget and seed, with the mask enforced throughout. Recovery uses AdamW with a 5\% linear warm-up and cosine decay, and gradient clipping at a norm of 1.0. The peak learning rate differs by model: $10^{-5}$ for Qwen2.5-1.5B, scaled by the inverse width to $4.29\times10^{-6}$ for Qwen2.5-7B and $3.75\times10^{-6}$ for Mistral-7B-v0.3. The library's default of $5\times10^{-5}$ had diverged on a 7B model; the Qwen2.5-7B rate was then chosen after the fact from two probe cells, and the Mistral rate follows the same rule without a probe. Within a model an arm and its control share the rate, so every cost is a cost; across models the rate is a third difference besides architecture and size, and we treat cross-model comparisons accordingly. Costs are paired within the seed, over three seeds, and reported with the seed-to-seed standard deviation rather than the range used for version 1; no interval is computed below ten draws. Table~\ref{tab:deccontrols} gives the controls.
+
+\begin{table}[t]
+\centering
+\caption{Dense controls of the decoders, each fine-tuned for 2M tokens; mean over three seeds with the seed-to-seed standard deviation of the loss. Token accuracy is teacher-forced, in percent.}
+\label{tab:deccontrols}
+\begin{tabular}{lrrrrr}
+\toprule
+Model & Parameters & Q/KV heads & Loss (sd) & Perplexity & Token acc. \\
+\midrule
+Qwen2.5-1.5B & 1{,}543.7M & 12/2 & 2.0747 (0.0011) & 7.962 & 54.50 \\
+Qwen2.5-7B & 7{,}615.6M & 28/4 & 1.8110 (0.0005) & 6.117 & 58.28 \\
+Mistral-7B-v0.3 & 7{,}248.0M & 32/8 & 1.6019 (0.0010) & 4.962 & 62.17 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Structures on a grouped-query decoder.} Removing a query head leaves its shared key/value head in place, so a head arm zeroes only the head's slice of the query and output projections; we report it as masked, with no size or speed gain. FFN arms zero whole intermediate neurons of the gated block. The quality cell zeroes them; a separate measurement slices the same shapes out of the model and records parameters, file size and latency. Heads are selected by weight magnitude. 2:4 sparsity is applied by SparseGPT, with eight calibration samples, to the attention projections only, where it zeroes half of their weights (77.1M parameters on Qwen2.5-1.5B). Two FFN selection criteria are compared: magnitude, the L2 norm of each neuron's input column of the down projection, and Wanda \cite{sun2024wanda}, the same column weighted by the square root of the mean activation norm on calibration data. Wanda's calibration activations are read from the fixed evaluation windows, so both criteria are deterministic given the checkpoint and the one-shot loss of a selection has no seed spread. This means the atlas Wanda selection is calibrated on the data it is then scored on: no label and no gradient are involved, but it is calibration on evaluation text, and the independent ten-seed measurement of Section~\ref{sec:learned}, which calibrates on training windows, is the check against it. The seed draws 976 of 9{,}765 training windows and orders them, and varies nothing else.
+
+\paragraph{Gates and floors for the decoders.} An atlas cell counts only if its recovery learns: the evaluation loss must fall by at least 0.01 nats during recovery, six times the 0.0016-nat seed-to-seed spread of the evaluation loss measured on a ten-seed series, a threshold fixed from that noise figure before any atlas cell had run. Below 32 recorded batches a gate is advisory, since a handful of steps measures the budget rather than the recovery. A symmetric first-versus-last training-loss drop is reported as a sanity check without a verdict, because its seed spread (0.1151 nats) is 72 times that of the evaluation quantity. The same-seed floor was measured rather than assumed: the Mistral-7B-v0.3 control, run twice at the same configuration for unrelated reasons, is bit-identical on all three seeds, with differences of 0.000000 in loss, perplexity and token accuracy. On this stack a difference between two cells of the same configuration is therefore the configuration and not the hardware, unlike the ViT measurements above, whose same-seed repeats moved by up to 0.17 points.
+
+\paragraph{Corrections in version 2.} Two earlier decoder workloads ran at the library's default learning rate of $5\times10^{-5}$ and are superseded by runs at the recipe's rate of $10^{-5}$; the old records are kept but not used. An earlier internal table reported the quantization cost of the 1.5B control from one seed of three; the figures below are the seed means.
 
 \section{Training-time masking versus recovery}
 \label{sec:masking}
@@ -308,6 +350,193 @@ Figure~\ref{fig:pareto} places the same sliced arms by quality and measured spee
 \label{fig:pareto}
 \end{figure}
 
+\section{Grouped-query decoders}
+\label{sec:decoders}
+
+Table~\ref{tab:atlas} gives every arm of the atlas on the three decoders, each as the arm minus the dense control of the same seed after the same 2M-token recovery, and Figure~\ref{fig:deccost} places the arms by the number of parameters they zero.
+
+\begin{table}[t]
+\centering
+\caption{Decoder atlas: cost against the matched control after recovery, loss in nats (seed-to-seed standard deviation in parentheses) and teacher-forced token accuracy in points; three seeds. Heads are masked, not removed, on grouped-query attention; 2:4 and the quality cells of FFN arms are zeroed, not removed. $^\dagger$Unstable: one seed did not recover, and the mean is arithmetic rather than a summary (text).}
+\label{tab:atlas}
+\small\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Qwen2.5-1.5B} & \multicolumn{2}{c}{Qwen2.5-7B} & \multicolumn{2}{c}{Mistral-7B-v0.3} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Arm & Loss & Acc. & Loss & Acc. & Loss & Acc. \\
+\midrule
+2:4, attention & $+0.071$ (0.002) & $-1.06$ & $+0.043$ (0.000) & $-0.63$ & $+0.031$ (0.001) & $-0.49$ \\
+heads 25\% & $+0.190$ (0.005) & $-3.07$ & $+0.180$ (0.001) & $-3.16$ & $+0.124$ (0.003) & $-2.36$ \\
+heads 33\% & $+0.336$ (0.004) & $-5.29$ & $+0.248$ (0.003) & $-4.35$ & $+0.179$ (0.016) & $-3.30$ \\
+heads 50\% & $+0.707$ (0.027) & $-10.47$ & $+0.565$ (0.006) & $-9.16$ & $+0.280$ (0.007) & $-4.98$ \\
+FFN 25\%, Wanda & $+0.213$ (0.002) & $-3.08$ & $+0.176$ (0.003) & $-2.83$ & $+0.128$ (0.001) & $-2.27$ \\
+FFN 25\%, magnitude & $+0.910$ (0.004) & $-11.54$ & $+0.643$ (0.004) & $-7.79$ & $+0.412$ (0.005) & $-6.09$ \\
+FFN 33\%, magnitude & $+1.181$ (0.006) & $-14.75$ & $+0.880$ (0.009) & $-10.27$ & $+0.555$ (0.011) & $-8.08$ \\
+FFN 50\%, magnitude & $+1.863$ (0.027) & $-21.39$ & $+1.465$ (0.005) & $-16.56$ & $+2.349$ (2.031)$^\dagger$ & $-27.05$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_decoder_cost.pdf}
+\caption{Decoder atlas: loss cost against the matched control by the number of parameters zeroed or masked. Markers are seed means and whiskers one seed-to-seed standard deviation, not an interval. Head arms count the query and output slices they mask; FFN arms count the parameters that slicing the same neurons removes, as measured on the sliced models. The hollow marker is the unstable Mistral-7B-v0.3 FFN 50\% row, whose whisker is clipped at the top of the panel. 2:4 arms are omitted because their parameter count was not recorded.}
+\label{fig:deccost}
+\end{figure}
+
+\paragraph{FFN neurons against heads.} The direction of version 1 holds on all three decoders, in a stronger form. Removing 25\% of the FFN neurons by Wanda selection zeroes 4.38, 3.96 and 2.62 times the parameters that masking half of the heads does, at 0.30, 0.31 and 0.45 times its loss cost (0.29, 0.31 and 0.46 times its accuracy cost), on Qwen2.5-1.5B, Qwen2.5-7B and Mistral-7B-v0.3 respectively. The FFN arm removes more and costs less, so the comparison needs no normalisation by parameters, which version 1 did need. At the same fraction, a quarter of the heads and a quarter of the FFN neurons cost about the same (for example $+0.190$ against $+0.213$ nats on Qwen2.5-1.5B), while the FFN arm zeroes several times as many parameters, and only the FFN arm can be sliced into a smaller model. With magnitude selection the FFN arms cost three to four times more (below), but per parameter zeroed every stable magnitude FFN row still costs less than every head row of the same model (Figure~\ref{fig:deccost}). 2:4 sparsity of the attention projections is the cheapest arm everywhere ($+0.031$ to $+0.071$ nats), with the usual caveat that it zeroes weights without changing a shape.
+
+\paragraph{Scale.} Within the Qwen2.5 family, every one of the eight arms costs less at 7B than at 1.5B, by factors of 0.62 (2:4) to 0.95 (heads 25\%). This repeats the OPT result of version 1 on a second family, with the same limitation: two sizes do not make a scaling law. But the 7B model also recovered at a lower learning rate, so part of the difference may be the rate rather than the size. Mistral-7B-v0.3 is a different family with a different pre-training and its own rate, and its lower costs are not evidence about size.
+
+\paragraph{An arm that does not recover.} Removing half of the FFN neurons of Mistral-7B-v0.3 by magnitude gives final losses of 2.9124, 6.2927 and 2.6479 on the three seeds, against a control whose seeds span 0.0018. The spread of the per-seed costs (3.64 nats) exceeds their mean ($+2.35$), so one seed did not recover, and we report the row as unstable rather than quote its mean. This is the second time a 50\% FFN arm near 7B parameters fails to recover on at least one seed: in version 1 all three OPT-6.7B seeds went through a loss excursion. Gradient clipping did not prevent it: the recipe clips at a norm of 1.0, and the failing run reached a pre-clip norm of 2{,}722. Nor did the learning gate see it. This model's learning rate follows the inverse-width rule and was not validated by a probe. The run passed with a drop of 3.15 nats (from 9.446 to 6.293), more than 300 times the threshold, and still finished 3.38 nats above its siblings. A gate that asks whether the loss falls tests learning, not recovery, and a heavily damaged model can learn a great deal while recovering badly.
+
+\paragraph{Selection: Wanda against magnitude.} Table~\ref{tab:wanda} isolates the selection criterion at 25\% of FFN neurons: both arms remove the same number of neurons from the same checkpoint and receive the same recovery. Wanda wins on all three models, before and after recovery. Recovery shrinks the one-shot gap from 10.19, 4.39 and 7.61 nats to 0.70, 0.47 and 0.28 nats, by factors of 15, 9 and 27, but does not reverse it, and the post-recovery margin in token accuracy is $+8.46$, $+4.96$ and $+3.83$ points. With three seeds no interval is computed; the seed-to-seed standard deviations of the paired accuracy differences (0.105, 0.020 and 0.135 points) are 28 to 243 times smaller than the effects. Version 1 found, for magnitude against random selection on ViT-B/16, a one-shot ranking that reversed after recovery; here the ranking survives, but the one-shot magnitudes overstate the post-recovery difference by an order of magnitude. Either way, a one-shot number is not a cost. The margin is smaller on the larger models, but their recovery rates are lower too, so we do not read it as a trend with size. The same direction is measured independently, with ten seeds and intervals, on a different corpus and budget in Section~\ref{sec:learned}: Wanda selection beats magnitude selection by $+4.23$ points [4.16, 4.29].
+
+\begin{table}[t]
+\centering
+\caption{25\% of FFN neurons selected by Wanda or by magnitude: one-shot loss before recovery (no seed spread: both selections are deterministic given the checkpoint) and cost against the matched control after recovery, loss in nats and token accuracy in points. Three seeds.}
+\label{tab:wanda}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{One-shot loss} & \multicolumn{2}{c}{Cost, loss} & \multicolumn{2}{c}{Cost, accuracy} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Model & Wanda & Magnitude & Wanda & Magnitude & Wanda & Magnitude \\
+\midrule
+Qwen2.5-1.5B & 2.62 & 12.80 & $+0.213$ & $+0.910$ & $-3.08$ & $-11.54$ \\
+Qwen2.5-7B & 2.30 & 6.69 & $+0.176$ & $+0.643$ & $-2.83$ & $-7.79$ \\
+Mistral-7B-v0.3 & 1.91 & 9.52 & $+0.128$ & $+0.412$ & $-2.27$ & $-6.09$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Size and speed.} Table~\ref{tab:decspeed} measures the FFN shapes after slicing them out of the model. Removing half of the FFN neurons removes 37.4 to 38.9\% of the parameters. On the GPU the 1.5B model gains nothing at batch 1 (0.99 to 1.00$\times$), as ViT-B/16 did in version 1, but both 7B models do: 1.18 to 1.22$\times$ at 25 and 33\%, and 1.46$\times$ at 50\%. We did not profile these runs; the version 1 profile, in which most of a small model's batch-1 forward is spent outside kernels, is consistent with the difference but does not establish it. At batch 32 the speedups are 1.19 to 1.63$\times$, and on the CPU up to 2.02$\times$. The CPU figures rest on three to five repeats and are not monotone in every row: at batch 32 the 33\% shape is no faster than the 25\% shape on two of three models. These latencies are measured on the sliced model; the quality cells zero the up projection of the same neurons in place. In a gated FFN a neuron's output is the product of its gate and up activations, so zeroing the up projection removes it exactly, and the two artifacts compute the same function up to floating-point order.
+
+\begin{table}[t]
+\centering
+\caption{Sliced FFN shapes: parameters removed and speedup over the dense model of the same family, float32 without autocast, median of timed repeats after warm-up. Sequence length 128. GPU: AMD Instinct MI250X; CPU: the LUMI-G host processor with 7 threads (the CPU model was not recorded by these runs). Last column: repeats on GPU and CPU.}
+\label{tab:decspeed}
+\small
+\begin{tabular}{llrrrrrr}
+\toprule
+Model & Shape & Removed & GPU b1 & GPU b32 & CPU b1 & CPU b32 & Repeats \\
+\midrule
+Qwen2.5-1.5B & FFN 25\% & 18.7\% & 1.00 & 1.19 & 1.24 & 1.23 & 20/5 \\
+ & FFN 33\% & 24.7\% & 0.99 & 1.27 & 1.32 & 1.20 & 20/5 \\
+ & FFN 50\% & 37.4\% & 0.99 & 1.49 & 1.55 & 1.57 & 20/5 \\
+Qwen2.5-7B & FFN 25\% & 18.7\% & 1.20 & 1.24 & 1.35 & 1.23 & 20/3 \\
+ & FFN 33\% & 24.7\% & 1.22 & 1.33 & 1.49 & 1.24 & 20/3 \\
+ & FFN 50\% & 37.4\% & 1.46 & 1.63 & 2.02 & 1.64 & 20/3 \\
+Mistral-7B-v0.3 & FFN 25\% & 19.4\% & 1.18 & 1.22 & 1.39 & 1.24 & 20/3 \\
+ & FFN 33\% & 25.7\% & 1.22 & 1.28 & 1.48 & 1.20 & 20/3 \\
+ & FFN 50\% & 38.9\% & 1.46 & 1.56 & 2.00 & 1.60 & 20/3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Quantization.} Table~\ref{tab:quant} and Figure~\ref{fig:quant} give weight-only round-to-nearest quantization on two baselines that must not be mixed. On the first, the control of each seed is quantized and scored against its own unquantized reading in the same process, so the seed cancels exactly. On the second, the pre-trained checkpoint is quantized and scored against itself, in one cell per format. Every row is a simulated round trip: nothing is packed and no low-bit kernel runs, so the figures are the cost of rounding and say nothing about speed or memory.
+
+INT8 is close to free on the control baseline: $+0.0045$, $+0.0005$ and $+0.0002$ nats with group-128 scales, at most 0.13 points of token accuracy. Four bits are not, and grouping is what makes them usable: per-channel INT4 costs 2.47 times the group-128 cost on Qwen2.5-1.5B, 10.7 times on Qwen2.5-7B and 3.07 times on Mistral-7B-v0.3. The two sizes do not order the same way. The 7B model is more robust than the 1.5B model at group 128 ($+0.144$ against $+0.225$ nats) and with INT8, but per-channel INT4 costs it 2.8 times more ($+1.536$ against $+0.554$ nats, $-16.1$ against $-8.6$ points). A robustness figure measured at one size does not transfer to the other, in either direction. The family matters more than the size. On the control baseline, per-channel INT4 costs Mistral-7B-v0.3 only $+0.1223$ nats, against $+1.5364$ for Qwen2.5-7B and $+0.5539$ for Qwen2.5-1.5B, and the pre-trained baseline agrees ($+0.174$ against $+1.922$). Quantization robustness is a property of the model before it is a property of its size. The controls were fine-tuned at different learning rates, but the pre-trained baseline involves no training at all and gives the same ordering. The single pre-trained cells also show their own resolution: two INT8 cells read $-0.011$ and $-0.014$ nats, an improvement that no rounding produces, so differences below about 0.015 nats are not resolved on that baseline. Dynamic INT8, which also rounds activations, costs 1.18 to 3.71 nats and is unusable without outlier handling, as LLM.int8() anticipated \cite{dettmers2022llmint8}.
+
+\begin{table}[t]
+\centering
+\caption{Weight-only round-to-nearest quantization, cost in nats. Control baseline: each seed's control quantized against itself, three seeds, standard deviation in parentheses. Pre-trained baseline: the pre-trained checkpoint against itself, one cell, no spread. $^\ddagger$Weights and activations, not weight-only.}
+\label{tab:quant}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{Control baseline} & \multicolumn{3}{c}{Pre-trained baseline} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Format & Qwen 1.5B & Qwen 7B & Mistral 7B & Qwen 1.5B & Qwen 7B & Mistral 7B \\
+\midrule
+INT8, group 128 & $+0.0045$ (0.0014) & $+0.0005$ (0.0001) & $+0.0002$ (0.0000) & $+0.0021$ & $-0.0136$ & $+0.0003$ \\
+INT8, per channel & $+0.0076$ (0.0042) & $+0.0023$ (0.0002) & $+0.0003$ (0.0001) & $-0.0108$ & $+0.0008$ & $+0.0003$ \\
+INT4, group 128 & $+0.2247$ (0.0027) & $+0.1436$ (0.0024) & $+0.0398$ (0.0007) & $+0.2442$ & $+0.1274$ & $+0.0560$ \\
+INT4, per channel & $+0.5539$ (0.0080) & $+1.5364$ (0.0559) & $+0.1223$ (0.0023) & $+0.6548$ & $+1.9219$ & $+0.1740$ \\
+dynamic INT8$^\ddagger$ & -- & -- & -- & $+2.8469$ & $+1.1759$ & $+3.7054$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_quant_by_scale.pdf}
+\caption{Weight-only round-to-nearest quantization of the matched control, cost against that control in nats (log scale), mean of three seeds with one standard deviation. The order of the two Qwen2.5 sizes flips between group-128 and per-channel INT4, and Mistral-7B-v0.3 is the most robust model in every format.}
+\label{fig:quant}
+\end{figure}
+
+\section{Recovery data and model family}
+\label{sec:recoverydata}
+
+Version 1 concluded that recovery data should come from the target domain, from a control that degraded on WikiText-2 when fine-tuned on C4. Two workloads test this and a related question directly, both at the decoder recipe's learning rate.
+
+\paragraph{The recovery corpus.} On Qwen2.5-1.5B, three arms (25\% of the FFN neurons by magnitude, and 50\% of the heads by magnitude and at random) are recovered for 6M tokens either on an in-domain corpus, the WikiText-103 training split, or on a general one, C4 validation text \cite{raffel2020t5}, and each is scored against the dense control trained on the same corpus. Both are evaluated on the same held-out WikiText-103 windows as the atlas, so the corpora differ in the recovery data only. Table~\ref{tab:domain} gives the result. Every arm costs less after in-domain recovery, by 0.48 to 0.63 nats, an effect larger than the cost of most single arms in the atlas. The in-domain control itself is 0.156 nats (1.31 perplexity) below the general one; that gap is a difference between two controls and not a cost, and it sets the scale against which the costs are read. The FFN arm is the most expensive on both corpora, but it uses the weak magnitude criterion and the arms are not matched in parameters, so this workload says nothing about which structure to prefer. The two head selections swap order between corpora, but neither difference (0.044 and 0.105 nats) exceeds the seed-to-seed standard deviation of the random arm (0.104 and 0.176), so the swap is not resolved at three seeds and we do not claim that the ranking changes.
+
+\begin{table}[t]
+\centering
+\caption{Recovery corpus: cost in nats of each arm against the control trained on the same corpus, three seeds, standard deviation in parentheses. Last column: the same arm, in-domain minus general, paired within the seed.}
+\label{tab:domain}
+\small
+\begin{tabular}{lrrr}
+\toprule
+Arm & In-domain & General & Difference \\
+\midrule
+FFN neurons & $+0.588$ (0.004) & $+1.081$ (0.014) & $-0.493$ (0.018) \\
+heads, magnitude & $+0.416$ (0.004) & $+1.049$ (0.032) & $-0.634$ (0.036) \\
+heads, random & $+0.460$ (0.104) & $+0.944$ (0.176) & $-0.485$ (0.086) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Transfer across families.} The same three arms (heads 33\% and 50\% by magnitude, unstructured 50\% by Wanda) are measured on Qwen2.5-1.5B and on SmolLM2-1.7B \cite{allal2025smollm2} at the same recipe. The ordering transfers: on both models unstructured 50\% costs least ($+0.028$ and $+0.052$ nats), then heads 33\% ($+0.177$ and $+0.315$), then heads 50\% ($+0.344$ and $+0.579$), with the same order in token accuracy. The magnitudes do not: SmolLM2 pays 1.68 to 1.84 times Qwen's cost on every arm. A cost measured on one family is therefore a guide to ranking structures on another, not to how much they will cost. The pre-registered accuracy clause, which required that pruning a third of the heads cost under 1.00 point of token accuracy against the matched control on both families, fails on both, at 2.80 and 5.21 points. The clause was written to test whether the head result of version 1 on vision transfers to decoders; it does not.
+
+\section{Learned masks against scored selection}
+\label{sec:learned}
+
+Version 1 found that training a model to lose heads does not beat pruning and then recovering. A learned mask is the natural successor: instead of training the weights to tolerate a fixed removal, it trains which structures to remove. We tested it with a pre-registered, ten-seed design on Qwen2.5-1.5B fine-tuned on WikiText-103 \cite{merity2017wikitext}, at a fixed budget of 10M tokens per arm.
+
+\paragraph{Design.} Each mask arm holds one logit per FFN neuron (at 2:4, one logit per weight, keeping the two largest of each group of four), initialised from Wanda scores; the forward pass keeps the top 75\% with a hard top-$k$ and the backward pass uses a straight-through estimator \cite{bengio2013ste} with a sigmoid of temperature 0.35 centred on the top-$k$ threshold. The base weights are frozen while the mask trains, for 1{,}220 steps. The arms are: B, the dense control; C, magnitude selection of 25\% of the neurons followed by recovery of the base weights; D, a learned mask over the frozen base; G, the Wanda-initialised mask with nothing trained; and two arms added later, C\_wanda (Wanda selection followed by the same recovery as C) and D\_recover (D's mask, hardened and frozen, then C\_wanda's recovery). The primary rule, fixed before the main wave ran, requires the mean paired gain over the magnitude comparator to be positive with a 95\% $t$ interval excluding zero over ten seeds; a missing cell is a refusal, not a smaller sample. The same rule decides every comparison below. The metric is token accuracy on WikiText-103.
+
+\paragraph{What a seed varies.} The seed selects 4{,}882 of 9{,}765 training windows without replacement and orders them. It also varies the Wanda calibration draw, and therefore the initial mask of every mask arm, since the calibration batches come from the same seeded windows. Arm G shows it directly: G trains nothing and its evaluation is deterministic, with a measured same-seed floor of exactly 0.0000 points over three pairs, yet it spans 0.8152 points over three seeds. Every interval below is therefore an interval over training-data sampling and the calibration draw, and nothing wider. One pairing is imperfect for the same reason: arm C's magnitude selection does not depend on the seed, while the mask arms' and C\_wanda's selections do.
+
+\paragraph{A silent failure.} With a frozen base, reentrant activation checkpointing in the library version we used returned zero gradients to the mask logits without error, so a mask arm would have trained nothing while reporting normal losses. Non-reentrant checkpointing with input gradients enabled fixed it; a sentinel now fails any mask cell whose mask gradient is zero. The failure occurred with transformers 4.46.0, and every reported cell records the fixed setting.
+
+\paragraph{Results.} The primary verdict is positive at the neuron granularity: the learned mask beats magnitude selection plus recovery by $+0.98$ points [0.91, 1.05]. The pre-registered rule also paired a learned 2:4 mask over half of the attention weights (arm E) with the same comparator C, which removes a quarter of the FFN neurons. That row reads $+1.43$ [1.22, 1.65], but it compares two different structures at two different ratios: it bounds a recipe and isolates nothing, and we do not read it as a gain of mask learning.
+
+The decomposition in Table~\ref{tab:b3} shows that this gain is not mask learning. Choosing the neurons by Wanda rather than by magnitude, with everything else equal, is worth $+4.23$ points (C\_wanda $-$ C). At the same Wanda selection, recovering the base weights beats training the mask over a frozen base by $+3.25$ points (C\_wanda $-$ D). The primary $+0.98$ is the residue of a large positive and a large negative. These two comparisons were added after the primary verdict and are post hoc; the sum closes exactly on the primary difference, which confirms that the pairing was computed consistently but is not independent evidence.
+
+The question they raise, whether a learned selection beats a scored one once both receive the same recovery, was then pre-registered, with its compute stated in advance, before any of its cells ran. The answer is no: D\_recover $-$ C\_wanda $= -0.55$ points [$-0.62$, $-0.48$], negative on every one of the ten seeds, for 1.81 times the compute (1.84 times predicted). Mask learning itself works: with the base frozen in both arms it adds $+40.16$ points over its Wanda initialisation (D $-$ G, three seeds), but that initialisation is a destroyed model at 9.24\%, and a large gain over an undeployable baseline is not a good method. When base recovery is available, the accuracy comes from the recovery, and the selection is better scored than learned. This is the same shape as the version 1 result for training-time head masking.
+
+\begin{table}[t]
+\centering
+\caption{Learned masks, Qwen2.5-1.5B on WikiText-103, 25\% of FFN neurons. Top: each arm's token accuracy, its cost against the dense control B, and billed GPU-hours per cell (mean over completed cells). Bottom: paired differences over ten seeds with 95\% $t$ intervals, and the standing of each comparison.}
+\label{tab:b3}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrr}
+\toprule
+Arm & What trains & Accuracy & Cost vs B & GPU-h \\
+\midrule
+B, dense control & base & 55.05\% & -- & 0.442 \\
+C, magnitude, recovery & base & 48.49\% & $-6.56$ & 0.431 \\
+C\_wanda, Wanda, recovery & base & 52.72\% & $-2.33$ & 0.440 \\
+D, learned mask, frozen base & mask & 49.47\% & $-5.58$ & 0.387 \\
+D\_recover, learned mask, then recovery & mask, then base & 52.16\% & $-2.89$ & 0.798 \\
+G, Wanda mask, nothing trained & nothing & 9.24\% & $-45.81$ & 0.015 \\
+\midrule
+Comparison & Standing & \multicolumn{2}{r}{Mean [95\% interval]} & Isolates \\
+\midrule
+D $-$ C & pre-registered & \multicolumn{2}{r}{$+0.98$ [$+0.91$, $+1.05$]} & nothing \\
+C\_wanda $-$ C & post hoc & \multicolumn{2}{r}{$+4.23$ [$+4.16$, $+4.29$]} & selection \\
+C\_wanda $-$ D & post hoc & \multicolumn{2}{r}{$+3.25$ [$+3.16$, $+3.34$]} & what trains \\
+D\_recover $-$ C\_wanda & pre-registered & \multicolumn{2}{r}{$-0.55$ [$-0.62$, $-0.48$]} & learned vs scored \\
+D\_recover $-$ D & reported & \multicolumn{2}{r}{$+2.70$ [$+2.65$, $+2.75$]} & recovery \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What this does not establish.} One model at one sparsity; robustness over data sampling and the calibration draw only; no compute-matched comparison, since C\_wanda with 1.81 times its own budget was not run; and no 2:4 comparator of the same structure, so the 2:4 row measures no effect of mask learning. Only the neuron granularity is physical: arm D removes 18.72\% of the parameters and reads 1.24$\times$ in prefill at batch 1 and sequence 2048 and 1.30$\times$ at batch 32 and sequence 128, but 0.98$\times$ in decoding with a key/value cache. A 7B version of this experiment did not run: its control failed the pre-registered learning gate, with a loss drop of 0.098 nats against 0.20 required.
+
 \section{A structural diagnostic that does not route compression}
 \label{sec:fi}
 
@@ -321,19 +550,28 @@ Our earlier work used a Fragility Index (FI), the fraction of edges of an attent
 
 What remains usable is a descriptive layer classification: at the shipped threshold of 0.25 the set of layers labelled critical on ViT-B/16 is stable across six probe draws except for one layer of twelve, although even the number of such layers moves with the probe (5, 5, 5 in one run of three draws; 4, 5, 4 in another). We present it as a description, not as pruning advice.
 
+\section{A behavioural check for artifact identity}
+\label{sec:identity}
+
+A certificate for a deployed model has to tell a modified artifact from the same recipe trained again at another seed. We tested whether a behavioural check on a fixed anchor of 64 inputs, read at their last position can do so, under a rule fixed in advance: a threshold is calibrated only if the largest divergence between honest seeds is strictly below the smallest divergence under modification.
+
+\paragraph{Argmax agreement is not enough.} On Qwen2.5-1.5B, the fraction of anchor positions whose predicted token changes reaches 0.125 between two honest seeds, while the mildest modification, a scaling of the last FFN down projection by 1.001, changes no predicted token at all (the resolution is one input in 64, 1.56 points). No argmax threshold separates them, in either of two calibration runs. Read at the level of float32 logits, the same artifacts separate: across the three modifications, the smallest divergence under modification exceeds the largest honest-seed divergence by factors of 54 to 676{,}246 for the mean KL divergence and 113 to 27{,}969 for the largest absolute logit difference.
+
+\paragraph{The floor of the same artifact.} At 7B, the same checkpoint read on the GPU at batches 4 and 8 and on the CPU at batch 1 agrees on every predicted token in nine of nine readings, with a mean KL divergence of at most $2.9\times10^{-8}$ in absolute value and a largest absolute logit difference of at most $2.2\times10^{-4}$. Between honest seeds the argmax divergence is 0.016 to 0.063, so a check at the argmax level must clear 0.0625. At Qwen2.5-7B and Mistral-7B-v0.3 the three modifications repeat the 1.5B finding: the argmax check fails, blind to the modifications or inside the cross-seed floor (on Mistral it is blind to all three), and both continuous statistics separate every modification on every model. The margin does not transfer, however: the mildest modification clears the floor of the largest absolute logit difference by 113$\times$ on Qwen2.5-1.5B, 58$\times$ on Qwen2.5-7B and 8.4$\times$ on Mistral-7B-v0.3, so a threshold has to be calibrated per model. Some floor readings of the KL divergence are slightly negative, which a KL divergence cannot be; at magnitudes of $10^{-8}$ they are numerical noise, and floor maxima are taken on absolute values. The practical consequence is that a check limited to output tokens cannot certify identity, and that logits, read in float32, are needed.
+
 \section{Discussion}
 \label{sec:discussion}
 
-\paragraph{Interpretation.} The common thread is that recovery, not preparation, does the work. A short fine-tune after pruning restores tens of points that no training-time method recovers in advance, erases most differences between pruners and between selection criteria, and leaves a residual cost set by the kind of structure removed. Structure is also what buys speed, so the practical choice is between accuracy and latency on the target hardware rather than between methods. Larger models absorb the same compression at a lower cost, and the recovery corpus matters as much as its length: recovering on text unlike the target domain can leave a model worse than not recovering at all. For practitioners who can fine-tune after pruning, our measurements suggest: prune FFN neurons before heads, select heads at random and FFN neurons by magnitude, prefer moderate ratios, recover for about two epochs on data from the target domain, report costs against a matched control, and quote latency only with batch size, device and runtime.
+\paragraph{Interpretation.} The common thread is that recovery, not preparation, does the work. A short fine-tune after pruning restores tens of points that no training-time method recovers in advance, erases most differences between pruners and between selection criteria, and leaves a residual cost set by the kind of structure removed. Structure is also what buys speed, so the practical choice is between accuracy and latency on the target hardware rather than between methods. Larger models absorb the same compression at a lower cost, and the recovery corpus matters as much as its length: recovering on text unlike the target domain can leave a model worse than not recovering at all, and recovering in-domain lowers every decoder cost we measured. The decoders of version 2 add two points. Selection matters more on them than on ViT-B/16: an activation-aware score beats magnitude by several points after recovery, and learning the selection does not beat scoring it once the weights are recovered. And grouped-query attention changes the trade-off between structures, since masking a query head saves neither memory nor time, so on these models the FFN block is the only structure among those we tested that buys size and speed. For practitioners who can fine-tune after pruning, our measurements suggest: prune FFN neurons before heads; select FFN neurons by an activation-aware score such as Wanda on decoders (on ViT-B/16, where Wanda was not compared, magnitude beat random selection) and heads at random; prefer moderate ratios; recover on data from the target domain; score the selection rather than learn it; quantize 4-bit weights with group-wise scales and measure the cost at the size that will be deployed; report costs against a matched control; and quote latency only with batch size, device and runtime.
 
-\paragraph{Relation to earlier results.} Earlier results for SAL at smaller scale are reported in \cite{martinventi2026salpreprint}. Under the protocol of Section~\ref{sec:protocol}, SAL's adaptation is real but specific to the head set it was trained to lose, unstable across seeds (dense accuracy spread of 9.9 points) and erased by recovery. Training-time masking remains useful in one setting: deployments that cannot fine-tune after pruning.
+\paragraph{Relation to earlier results.} Earlier results for SAL at smaller scale are reported in \cite{martinventi2026salpreprint}. Under the protocol of Section~\ref{sec:protocol}, SAL's adaptation is real but specific to the head set it was trained to lose, unstable across seeds (dense accuracy spread of 9.9 points) and erased by recovery. Training-time masking remains useful in one setting: deployments that cannot fine-tune after pruning. The learned masks of Section~\ref{sec:learned} end the same way: they adapt to what they are trained to do, and recovery of the weights does more.
 
-\paragraph{Limitations.} Most cells have three seeds, which show spreads but do not support intervals; only the BERT equal-budget cells have ten and the FFN-selection cells seven, and some factors (FFN against heads) are established in direction only. The largest language model is 6.7B parameters, with three seeds per cell; its zero-shot evaluation covers the one-shot models only, and its 50\% FFN arm has no point estimate because recovery diverged. The zero-shot suite has limited resolution at 1.3B. Two model sizes do not make a scaling law. ImageNet-1k results use a resized copy whose dense accuracy differs from the original preprocessing. INT4 is simulated. Speedups for unstructured and 2:4 sparsity could not be measured on MI250X, and CPU results depend strongly on thread count and BLAS backend. Recovery uses one recipe per model family; other optimizers or schedules could change the absolute costs. The OPT recovery corpus (C4) differs from the evaluation corpus (WikiText-2), which is why the matched control degrades and, at 6.7B, why recovery worsens the unstructured arms. Our calibration statistics come from the dense model rather than from a sequential pass.
+\paragraph{Limitations.} Most cells have three seeds, which show spreads but do not support intervals; only the BERT equal-budget cells have ten and the FFN-selection cells seven, and some factors (FFN against heads) are established in direction only. The largest language model is 6.7B parameters, with three seeds per cell; its zero-shot evaluation covers the one-shot models only, and its 50\% FFN arm has no point estimate because recovery diverged. The zero-shot suite has limited resolution at 1.3B. Two model sizes do not make a scaling law. ImageNet-1k results use a resized copy whose dense accuracy differs from the original preprocessing. INT4 is simulated. Speedups for unstructured and 2:4 sparsity could not be measured on MI250X, and CPU results depend strongly on thread count and BLAS backend. Recovery uses one recipe per model family; other optimizers or schedules could change the absolute costs. The OPT recovery corpus (C4) differs from the evaluation corpus (WikiText-2), which is why the matched control degrades and, at 6.7B, why recovery worsens the unstructured arms. Our calibration statistics come from the dense model rather than from a sequential pass. For the decoders of version 2: three seeds per cell, so standard deviations and no intervals outside the learned-mask experiment; one recipe with a short budget of 2M tokens; head arms masked rather than removed; quantization simulated with round-to-nearest only, without GPTQ- or AWQ-style methods; the recovery-corpus and family experiments on one or two small models; the learned-mask result on one model at one sparsity, without a compute-matched control and without a 2:4 comparator of the same structure; one unstable 50\% FFN row on Mistral-7B-v0.3; the parameter counts of the magnitude FFN rows on Qwen2.5-7B taken from the sliced shapes, because the quality cells did not record them; the behavioural identity check calibrated on one anchor of 64 inputs; three different recovery learning rates across the three decoders, one of them chosen after the fact and one not validated; and the atlas Wanda selection calibrated on the evaluation windows.
 
-\paragraph{Future work.} Hardware measurements of 2:4 sparsity on GPUs that support it, a zero-shot evaluation of the recovered 6.7B models, a recovery recipe with gradient clipping for heavily damaged models, recovery on domain-matched data, larger models, and a recovery stage in our open-source tooling so that the shipped pipeline reproduces the figures reported here.
+\paragraph{Future work.} Hardware measurements of 2:4 sparsity on GPUs that support it, a zero-shot evaluation of the recovered 6.7B and decoder models, a recovery recipe that brings heavily damaged models back reliably, quantization methods beyond round-to-nearest against the matched control, a compute-matched test of learned selection, larger models, and a recovery stage in our open-source tooling so that the shipped pipeline reproduces the figures reported here.
 
 \section*{Data availability}
-All per-cell result files, the canonical tables from which every figure in this paper is generated, and the scripts that generate and verify them are archived with this preprint on Zenodo, \href{https://doi.org/10.5281/zenodo.24391200}{doi:10.5281/zenodo.24391200}. Every figure carries its seeds, its spread, its matched control, the hardware, the batch size, the source file and the job that produced it, and a verifier regenerates the tables from the result files and fails on any difference.
+All per-cell result files, the canonical tables from which every figure in this paper is generated, and the scripts that generate and verify them are archived with this preprint on Zenodo: version 1 at \href{https://doi.org/10.5281/zenodo.24391200}{doi:10.5281/zenodo.24391200}, and version 2, which adds the decoder, recovery-corpus, learned-mask and identity records, at \href{https://doi.org/10.5281/zenodo.24726099}{doi:10.5281/zenodo.24726099}. The decoder figures of version 2 are generated by a script from the committed records, and a test fails if the generated data page differs from a fresh generation. The version 2 archive regenerates that page byte for byte from the records it contains, with a public checkout of \texttt{sal-torch} 0.7.1 (commit \texttt{7c6de75}) placed beside it, as its README describes. Every figure carries its seeds, its spread, its matched control, the hardware, the batch size, the source file and the job that produced it, and a verifier regenerates the tables from the result files and fails on any difference.
 
 \emph{Open-source code and ViT write-ups.} The package \texttt{sal-torch} and the experiment write-ups of Sections~\ref{sec:protocol} to \ref{sec:structure} for ViT-B/16 and BERT-base are at \url{https://github.com/zeekmartin/sal-torch}, under \texttt{results/lumi\_v060/}, together with the control convention (\texttt{CONTROL\_CONVENTION.md}) and the corrections applied on load (\texttt{CORRECTIONS.json}).
 
@@ -342,7 +580,7 @@ All per-cell result files, the canonical tables from which every figure in this 
 Computations used PyTorch, Hugging Face transformers and datasets, lm-evaluation-harness and ONNX Runtime.
 
 \section*{Acknowledgements}
-We acknowledge the EuroHPC Joint Undertaking for awarding this project access to the EuroHPC supercomputer LUMI, hosted by CSC (Finland) and the LUMI consortium, through the AI Factory Playground access call (project EHPC-AIF-2026PG01-1537). AI-assisted tools were used for code development, analysis and drafting; all reported figures were generated from the committed result files and verified against them.
+We acknowledge EuroHPC JU for awarding the project ID EHPC-AIF-2026PG01-1537 access to 5{,}000 GPU hours on LUMI-G hosted by CSC (Finland) and the LUMI consortium, through the AI Factory Playground access call. AI-assisted tools were used for code development, analysis and drafting; all reported figures were generated from the committed result files and verified against them.
 
 \bibliographystyle{amsplain}
 \bibliography{refs}
