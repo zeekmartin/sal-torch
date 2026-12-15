@@ -11,7 +11,17 @@ on:
     # deliberately does not have.
     branches: [main, "release-*"]
   pull_request:
-    branches: [main]
+    # **Release branches too, 2026-12-15.** A pull request into a release
+    # branch reported no checks at all, so the rule that nothing merges
+    # without green CI had nothing to read on the one branch whose whole
+    # purpose is to be tagged. The push trigger above covers that branch
+    # only AFTER a merge, which is a verdict arriving too late to act on.
+    #
+    # The caveat in the push comment is why both triggers stay: a
+    # pull_request run tests the branch MERGED INTO ITS BASE, and for a
+    # release branch that base is the release, not main, so it tests what
+    # the release would actually become.
+    branches: [main, "release-*"]
 
 jobs:
   test:
