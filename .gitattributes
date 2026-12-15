@@ -19,3 +19,14 @@
 # across operating systems is not reachable this way. What is reachable is
 # testing the CI-built artifact itself rather than a local rebuild of it.
 *.py text eol=lf
+
+# Markdown keeps LF endings, for the same measured reason as the Python rule
+# above and one of its own: `README.md` is the wheel's long description and
+# `CHANGELOG.md`, `ROADMAP.md` and the `results/lumi_v060/*.md` pages all ship
+# inside the sdist, so a CRLF working tree smudges files that a release
+# publishes. The index is already LF here too, so this changes no committed
+# byte; it stops a checkout on Windows from producing a tree whose files
+# differ from what CI builds from. The same limit applies as above: it makes
+# the members identical, not the archives, because `create_system` still
+# records the building OS.
+*.md text eol=lf
