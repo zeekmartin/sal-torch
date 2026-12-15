@@ -27,6 +27,10 @@ house practice `.github/workflows/ci.yml` records from v0.7.1.
   unconditionally and has no way to turn it off, so the whole
   prune-and-slice path was blocked for float32 decoders of this size.
 
+  **Only float32 was measured. bfloat16 and float16 were not, and may still
+  raise exactly as float32 did**: their mantissas are shorter, so the
+  accumulation drift is larger, and nothing was measured to bound it.
+
   `rtol` now defaults to the **measured** figure for the model's precision:
   `1e-5` at float64, unchanged and still strict, and `1e-4` otherwise, a
   margin of about **3** on the measured worst case. A bookkeeping fault moves

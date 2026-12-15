@@ -389,6 +389,10 @@ def _forward_logits(model, batch):
 #:   **7.4887e-04 at a reference scale of 23.053**, i.e. **3.2e-5 relative**.
 #:   The other two batches read 7.0095e-05 and 8.821e-05.
 #:
+#: **Only float32 was measured. bfloat16 and float16 were not, and may still
+#: raise exactly as float32 did**: their mantissas are shorter, so the
+#: accumulation drift is larger, and nothing here was measured to bound it.
+#:
 #: 1e-4 is therefore a margin of about **3** on the measured worst case, and
 #: the figure it replaces sat *below* that case: the shipped threshold for
 #: that model was 1e-5 + 1e-5*23.053 = 2.4053e-04 against a deviation of
