@@ -69,6 +69,20 @@ exclude = [
     # once uploaded while a repository file can be corrected. Measured on
     # the published `sal_torch-0.8.0.tar.gz`: the file was in it.
     "/CLAUDE.md",
+    # `SAL_LICENSE_OPERATIONS.md` is REMOVED from this repository by the same
+    # commit that adds this line, so today there is nothing here to exclude.
+    # The line stays because the exclusion and the removal answer different
+    # risks: the removal takes the document out of the public repository,
+    # and this keeps it out of a published artifact if it ever returns,
+    # under this name, by a merge or a restore. The reason is CLAUDE.md's,
+    # and it applies harder: an internal operations guide carries prices,
+    # the private-key custody procedure, the licence id convention and a
+    # path on a private machine, and an sdist is permanent once uploaded
+    # while a repository file can be corrected. Measured on the published
+    # `sal_torch-0.8.0.tar.gz`, sha256 f97d7e7215260ab81bede680e6e578f62e15
+    # a5bbd38cc36da966dd94e256feb2, downloaded from PyPI and listed: the
+    # file was in it, all 447 lines, beside `CLAUDE.md`.
+    "/SAL_LICENSE_OPERATIONS.md",
 ]
 
 [tool.pytest.ini_options]
