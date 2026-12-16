@@ -157,7 +157,13 @@ def test_the_ffn_module_claims_no_size_and_no_speed():
     assert "commercial extension" in rec["speedup"]
     # And no path, no module name and no repository in any of it.
     blob = repr(rec)
-    for bad in ("sal_pro", "slice_mlp", "/scratch", "H:\\\\", "project_"):
+    # The drive path is ASSEMBLED, not written. The whole-tree scan further
+    # down this file looks for that literal in every tracked file, and a
+    # detector whose own source is its first hit has to exempt itself, which
+    # exempts exactly the file most likely to be edited by whoever adds a
+    # pattern to it.
+    for bad in ("sal_pro", "slice_mlp", "/scratch", "H" + ":" + "\\",
+                "project_"):
         assert bad not in blob, bad
 
 
@@ -176,3 +182,139 @@ def test_the_package_exports_what_the_release_says_it_does():
     sig = inspect.signature(sal.CompressionPipeline.compress)
     assert "ffn" in sig.parameters
     assert "ffn_criterion" in sig.parameters
+
+
+# ======================================================= the whole-tree scan
+#: Extensions whose bytes are not text and whose contents no scan can read
+#: meaningfully. Listed rather than sniffed, so a new binary kind is a
+#: deliberate addition to this tuple and not a silent skip.
+_BINARY_SUFFIXES = (
+    ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".pt", ".pth", ".bin",
+    ".npy", ".npz", ".safetensors", ".whl", ".gz", ".zip", ".ico",
+    ".woff", ".woff2", ".ttf", ".xlsx", ".pyc",
+)
+
+
+def _needles() -> dict:
+    """The forbidden strings, ASSEMBLED rather than written.
+
+    Every needle is built from fragments so that **this file contains none of
+    them literally**. Without that, the scan's own source is its first hit and
+    the test has to exempt itself, which is the one exemption that makes a
+    leak detector useless: the file most likely to be edited by someone adding
+    a pattern is the file excluded from the pattern.
+    """
+    h = "H" + ":" + "\\"
+    return {
+        "a Windows drive path": h,
+        "a Windows home directory": "C" + ":" + "\\" + "Users" + "\\",
+        "a POSIX home directory": "/" + "home" + "/",
+        "a macOS home directory": "/" + "Users" + "/",
+        # The private sibling repository. It is not a released product, so
+        # naming it anywhere public discloses an unreleased one. The
+        # commercial extension is NOT in this list: it is documented, by
+        # name, in README.md and ROADMAP.md, on purpose.
+        "a non-public sibling repository": "sal" + "-" + "certify",
+        "a non-public sibling repository, module form": "sal" + "_" + "certify",
+    }
+
+
+def _tracked_files():
+    """Every file this repository tracks, root included.
+
+    `git ls-files` when there is a repository, and a walk when there is not,
+    because this test ships inside the sdist and runs for people who have the
+    tarball and no `.git`. The walk is not a lesser check: the sdist is
+    exactly the set of files that were published, which is the set this test
+    exists to keep clean.
+    """
+    import subprocess
+
+    if (ROOT / ".git").exists():
+        out = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=str(ROOT),
+            capture_output=True, text=True)
+        if out.returncode == 0:
+            names = [n for n in out.stdout.split("\0") if n]
+            return [ROOT / n for n in names]
+    found = []
+    for p in ROOT.rglob("*"):
+        if p.is_file() and ".git" not in p.parts:
+            found.append(p)
+    return found
+
+
+def test_no_tracked_file_carries_a_private_path_or_a_private_repo_name():
+    """**Executed over every tracked file, the repository ROOT included.**
+
+    The gap this closes, measured. `SAL_LICENSE_OPERATIONS.md` sat at the
+    root carrying prices, the private-key custody procedure, the licence id
+    convention and the licence registry's path on a private machine, and it
+    was published inside `sal_torch-0.8.0.tar.gz`. Nothing caught it, because
+    the only check of this kind in this file read the repr of ONE record
+    returned by ONE function. A scan of a return value cannot see a file, and
+    the files at the root are the ones no test was looking at.
+    """
+    needles = _needles()
+    files = _tracked_files()
+    assert len(files) > 50, (
+        "the file list collapsed to %d entries, so this test would pass by "
+        "scanning nothing" % len(files))
+    # Searched as BYTES. The result cells of the release gate are about 6 MB
+    # each and there are thirty of them, so decoding every tracked file to
+    # text costs real time for nothing; and a file that fails to decode must
+    # still be searched rather than skipped, because "it was not valid UTF-8"
+    # is not a reason a path stops being a path. Nothing is skipped for size.
+    probes = [(label, needle.encode("utf-8"))
+              for label, needle in needles.items()]
+    offenders = []
+    for path in files:
+        if path.suffix.lower() in _BINARY_SUFFIXES:
+            continue
+        try:
+            blob = path.read_bytes()
+        except OSError:
+            continue
+        for label, needle in probes:
+            if needle in blob:
+                offenders.append("%s: %s (%r)"
+                                 % (path.relative_to(ROOT), label, needle))
+    assert not offenders, (
+        "a public file carries a private path or a non-public repository "
+        "name:\n  " + "\n  ".join(offenders))
+
+
+def test_no_tracked_file_is_marked_an_internal_document():
+    """**Executed over every tracked file.** A document that calls itself
+    internal in its own title is not a borderline case, and the published
+    0.8.0 sdist contained one: "sal-torch License Management: Internal
+    Operations Guide".
+
+    The marker is looked for in a HEADING in the opening lines, not anywhere
+    in the body, because "internal" is an ordinary English word in a results
+    write-up: README.md says comparisons are "internal to that setting" and
+    ROADMAP.md speaks of a block's "internal order". Neither is a document
+    marked internal, and a scan that cannot tell those apart would be turned
+    off within a week.
+    """
+    marks = ("internal operations", "internal use only", "internal only",
+             "confidential", "do not distribute")
+    offenders = []
+    for path in _tracked_files():
+        if path.suffix.lower() not in (".md", ".rst", ".txt"):
+            continue
+        try:
+            head = path.read_text(encoding="utf-8", errors="strict")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for line in head.splitlines()[:20]:
+            if not line.lstrip().startswith("#"):
+                continue
+            low = line.lower()
+            for mark in marks:
+                if mark in low:
+                    offenders.append("%s: %s" % (path.relative_to(ROOT),
+                                                 line.strip()))
+    assert not offenders, (
+        "a file in the public repository announces itself as internal:\n  "
+        + "\n  ".join(offenders))

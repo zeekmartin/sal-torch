@@ -8,6 +8,43 @@ that were already declared. It is cut from the `v0.8.0` tag rather than from
 that reference it, and a patch release does not ship new surface. That is the
 house practice `.github/workflows/ci.yml` records from v0.7.1.
 
+- **An internal operations document was in this repository and in the
+  published 0.8.0 sdist.** `SAL_LICENSE_OPERATIONS.md`, 447 lines titled
+  "Internal Operations Guide", carried the licence tiers with prices
+  including the Enterprise figure this project's public `docs/licensing.md`
+  deliberately states as "Contact us", the Ed25519 private-key custody
+  procedure, the licence id convention, the delivery and renewal procedures,
+  and the licence registry's path on a private machine. **No key material was
+  ever in it or anywhere in a published artifact**: no key file, no `.lic`,
+  and the signing tool is not in this repository.
+
+  It is **removed** from the repository, and `/SAL_LICENSE_OPERATIONS.md` is
+  excluded from the sdist beside `/CLAUDE.md` so that a restore under the same
+  name cannot republish it. Measured on the published
+  `sal_torch-0.8.0.tar.gz`, downloaded from PyPI and listed: both that file
+  and `CLAUDE.md` were in it. Git history is **not** rewritten, so the
+  document remains in this repository's history, as the v3 ablation notes do.
+
+  **The boundary test now scans every tracked file, the root included**, for
+  private paths and non-public sibling names, and refuses any document whose
+  own opening heading marks it internal. The check that existed read the
+  `repr` of one record returned by one function, which cannot see a file at
+  all: the files at the repository root were the ones nothing was looking at.
+  Its needles are assembled from fragments so the scanner's own source is not
+  its first hit, because a detector that exempts itself exempts the file most
+  likely to be edited by whoever adds a pattern to it.
+
+  **On its first run the scan found one more file**, which an ad-hoc search of
+  the same tree had reported clean: `experiments/run_sparse_equivalence.py`
+  carried a POSIX home-directory prefix, in the redaction that strips exactly
+  that from recorded output. It is assembled from fragments now, for the same
+  reason as the detector's own needles, and the redaction is unchanged. The
+  ad-hoc search had missed it because the shell it ran in rewrites arguments
+  that look like POSIX paths before a native binary sees them, so two of its
+  six patterns were never searched for. That is the argument for a test that
+  executes over bytes rather than a scan somebody runs by hand: the test ran
+  the same check and found the file in its first minute.
+
 - **Slicing verification refused a correctly sliced float32 model.** The
   relative term of the verification threshold was `1e-5` at every precision,
   and for float32 that is about a factor of three too tight. Measured on LUMI
