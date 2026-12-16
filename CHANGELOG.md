@@ -34,6 +34,17 @@ house practice `.github/workflows/ci.yml` records from v0.7.1.
   its first hit, because a detector that exempts itself exempts the file most
   likely to be edited by whoever adds a pattern to it.
 
+  **On its first run the scan found one more file**, which an ad-hoc search of
+  the same tree had reported clean: `experiments/run_sparse_equivalence.py`
+  carried a POSIX home-directory prefix, in the redaction that strips exactly
+  that from recorded output. It is assembled from fragments now, for the same
+  reason as the detector's own needles, and the redaction is unchanged. The
+  ad-hoc search had missed it because the shell it ran in rewrites arguments
+  that look like POSIX paths before a native binary sees them, so two of its
+  six patterns were never searched for. That is the argument for a test that
+  executes over bytes rather than a scan somebody runs by hand: the test ran
+  the same check and found the file in its first minute.
+
 - **Slicing verification refused a correctly sliced float32 model.** The
   relative term of the verification threshold was `1e-5` at every precision,
   and for float32 that is about a factor of three too tight. Measured on LUMI
