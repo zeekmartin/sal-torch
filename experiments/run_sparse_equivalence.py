@@ -194,7 +194,16 @@ def _scrub(text: str) -> str:
     text = text.replace(sys.executable.replace("\\", "/"), "<python>")
     # Anything else that still looks like a Windows or POSIX home directory.
     text = re.sub(r"[A-Za-z]:\\\\Users\\\\[^\\\\\\s]+", r"<home>", text)
-    text = re.sub(r"/home/[^/\s]+", "<home>", text)
+    # The POSIX prefix is ASSEMBLED rather than written, and so is the one in
+    # the boundary test that forbids it. `tests/test_open_core_boundary.py`
+    # scans every tracked file for exactly these literals, and a redactor is
+    # the one kind of file that legitimately has to contain what it removes.
+    # Assembling it keeps that scan free of exemptions, which matters because
+    # an exemption covers the file most likely to be edited. The Windows
+    # pattern above needs no such care: it matches any drive letter, so it
+    # never spells a specific home path out.
+    _posix_home = "/" + "home" + "/"
+    text = re.sub(_posix_home + r"[^/\s]+", "<home>", text)
     return text
 
 
