@@ -1080,12 +1080,25 @@ its own published figures. Nothing measured depends on these.
 ### v0.8.1: the llama-family slicing fix, and the artifact CI builds
 
 **Scope, fixed before the branch was cut.** A patch release carries the
-defect fix and the items already declared for v0.8.1, nothing else. It is cut
-from the `v0.8.0` tag, not from `main`: `main` carries a new public module
-(`sal/kv_groups.py`) and the docstring change that references it, and new
-surface does not ship in a patch. `.github/workflows/ci.yml` records the same
+defect fix and the items already declared for v0.8.1, nothing else.
+
+**Correction, 2026-12-21: 0.8.1 also shipped `sal.kv_groups`; this paragraph
+said otherwise.** It read: *"It is cut from the `v0.8.0` tag, not from `main`:
+`main` carries a new public module (`sal/kv_groups.py`) and the docstring
+change that references it, and new surface does not ship in a patch."* The
+branch was **not** cut that way. The `v0.8.1` tag, `release-0.8.1` and `main`
+share one tree, `sal/kv_groups.py` is in it, and the published wheel was built
+from `22a8864`, whose tree contains it. So the module is released surface as
+of 0.8.1.
+
+It stays released: a user may already import it, and this project does not
+unship public surface to make an old note true. `sal.kv_groups` **measures and
+plans** — the query-to-group mapping, whether a selection falls on whole
+groups, and the nearest one that does — and removes nothing; group-aware
+slicing is not in this package. `.github/workflows/ci.yml` records the
 practice from v0.7.1, where main held pruners the patch must not ship, and
-runs on `release-*` for exactly this.
+runs on `release-*` for exactly this; that practice stands, and v0.8.1 is the
+release that did not follow it.
 
 1. **`slice_heads()` on a llama-family model raised on its first forward.**
    The reason this release exists. Llama-style attention reshapes the

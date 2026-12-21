@@ -1,12 +1,51 @@
 # Changelog
 
-## [0.8.1]: not yet tagged
+## [0.8.1]: tagged 2026-12-16
 
 A patch release with one defect behind it and the rest of the v0.8.1 items
-that were already declared. It is cut from the `v0.8.0` tag rather than from
-`main`, because `main` carries a new public module and the docstring changes
-that reference it, and a patch release does not ship new surface. That is the
-house practice `.github/workflows/ci.yml` records from v0.7.1.
+that were already declared.
+
+> **Correction, 2026-12-21: 0.8.1 also shipped `sal.kv_groups`; earlier notes
+> said otherwise.** This section, and the v0.8.1 section of `ROADMAP.md`, said
+> the release was cut from the `v0.8.0` tag rather than from `main`, so that a
+> patch would ship no new public surface. **That is not what was cut.** The
+> `v0.8.1` tag, the `release-0.8.1` branch and `main` all carry the same tree,
+> and `sal/kv_groups.py` is in it; the published wheel was built from
+> `22a8864`, whose tree contains that module. `packages = ["sal"]`, so the
+> module is in the wheel and the sdist. It is therefore **released public
+> surface as of 0.8.1**, not of some later version, and this project does not
+> quietly unship something a user may already be importing: it stays, and the
+> house practice stands as the practice that was not followed here rather than
+> as a description of this release.
+>
+> **What the module is, and where the boundary now sits.** `sal.kv_groups`
+> *measures and plans*: `head_counts`, `kv_group_map`, `KVGroupMap.plan` and
+> `nearest_aligned` report which key/value head serves which query head,
+> whether a proposed selection falls on whole groups, and the nearest
+> selection that does. It removes nothing. Group-aware *slicing* is not in
+> this package and is not planned for it. `slice_heads()` still refuses
+> grouped-query attention, and that refusal is correct.
+>
+> No figure, threshold or measurement in this file changes. The error of
+> record was a claim about what was cut, repeated in four documents, and it is
+> corrected rather than overwritten: the sentence it replaces is quoted above
+> so the correction can be audited.
+
+That is the house practice `.github/workflows/ci.yml` records from v0.7.1, and
+it runs on `release-*` for exactly this.
+
+- **New public module: `sal.kv_groups`** — the query-to-KV-group mapping, for
+  grouped-query architectures. `head_counts(model_or_config)` reads the query
+  and key/value head counts; `kv_group_map(model_or_config)` returns a
+  `KVGroupMap` whose `plan(keep_q_heads)` reports whether a selection falls on
+  whole KV groups and `nearest_aligned(keep_q_heads)` reports the nearest
+  selection that does. **It measures and plans; it removes nothing.**
+  Group-aware slicing is not in this package. `slice_heads()` continues to
+  refuse grouped-query models, and its error now points here for the planning
+  half.
+
+  Listed late: this module shipped in 0.8.1 and was described in this file as
+  deliberately absent from it. See the correction note above.
 
 - **An internal operations document was in this repository and in the
   published 0.8.0 sdist.** `SAL_LICENSE_OPERATIONS.md`, 447 lines titled
