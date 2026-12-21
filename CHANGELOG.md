@@ -8,17 +8,30 @@ that were already declared.
 > **Correction, 2026-12-21: 0.8.1 also shipped `sal.kv_groups`; earlier notes
 > said otherwise.** This section, and the v0.8.1 section of `ROADMAP.md`, said
 > the release was cut from the `v0.8.0` tag rather than from `main`, so that a
-> patch would ship no new public surface. **That is not what was cut.** The
-> `v0.8.1` tag, the `release-0.8.1` branch and `main` all carry the same tree,
-> and `sal/kv_groups.py` is in it; the published wheel was built from
-> `22a8864`, whose tree contains that module. `packages = ["sal"]`, so the
-> module is in the wheel and the sdist. It is therefore **released public
-> surface as of 0.8.1**, not of some later version, and this project does not
-> quietly unship something a user may already be importing: it stays, and the
-> house practice stands as the practice that was not followed here rather than
-> as a description of this release.
+> patch would ship no new public surface.
 >
-> **What the module is, and where the boundary now sits.** `sal.kv_groups`
+> **The cut was as described; a later merge widened it.** `release-0.8.1` was
+> cut from `v0.8.0` — its merge base with that tag is the tag's own commit —
+> and the first wheel built from the branch, at `8e26f87`, genuinely carried
+> no `sal/kv_groups.py`. Then `3479849`, "Merge branch 'main' into
+> release-0.8.1", brought `main` onto the release branch, and with it
+> `021bd61`, the commit that adds that module. The wheel was rebuilt
+> afterwards from `22a8864`. Since `pyproject.toml` declares
+> `packages = ["sal"]`, the rebuild ships the module, and the `v0.8.1` tag,
+> `release-0.8.1` and `main` now share one tree.
+>
+> So no statement here was wrong when it was written, and the release still
+> ends up carrying surface the statement rules out. **What failed is that
+> merging `main` into a release branch is exactly the thing "cut from the tag,
+> not from main" exists to prevent, and nothing checked the branch again
+> afterwards.** The `release-*` CI practice is about where a branch starts; it
+> says nothing about what is merged into it later.
+>
+> `sal.kv_groups` is therefore **released public surface as of 0.8.1**, not of
+> some later version. It stays: this project does not quietly unship
+> something a user may already be importing.
+>
+> **What the module is, and where the boundary sits.** `sal.kv_groups`
 > *measures and plans*: `head_counts`, `kv_group_map`, `KVGroupMap.plan` and
 > `nearest_aligned` report which key/value head serves which query head,
 > whether a proposed selection falls on whole groups, and the nearest
@@ -26,10 +39,8 @@ that were already declared.
 > this package and is not planned for it. `slice_heads()` still refuses
 > grouped-query attention, and that refusal is correct.
 >
-> No figure, threshold or measurement in this file changes. The error of
-> record was a claim about what was cut, repeated in four documents, and it is
-> corrected rather than overwritten: the sentence it replaces is quoted above
-> so the correction can be audited.
+> No figure, threshold or measurement in this file changes, and the sentence
+> this note supersedes is quoted above so the correction can be audited.
 
 That is the house practice `.github/workflows/ci.yml` records from v0.7.1, and
 it runs on `release-*` for exactly this.
