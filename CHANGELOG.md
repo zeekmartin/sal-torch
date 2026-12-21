@@ -1,12 +1,62 @@
 # Changelog
 
-## [0.8.1]: not yet tagged
+## [0.8.1]: tagged 2026-12-16
 
 A patch release with one defect behind it and the rest of the v0.8.1 items
-that were already declared. It is cut from the `v0.8.0` tag rather than from
-`main`, because `main` carries a new public module and the docstring changes
-that reference it, and a patch release does not ship new surface. That is the
-house practice `.github/workflows/ci.yml` records from v0.7.1.
+that were already declared.
+
+> **Correction, 2026-12-21: 0.8.1 also shipped `sal.kv_groups`; earlier notes
+> said otherwise.** This section, and the v0.8.1 section of `ROADMAP.md`, said
+> the release was cut from the `v0.8.0` tag rather than from `main`, so that a
+> patch would ship no new public surface.
+>
+> **The cut was as described; a later merge widened it.** `release-0.8.1` was
+> cut from `v0.8.0` — its merge base with that tag is the tag's own commit —
+> and the first wheel built from the branch, at `8e26f87`, genuinely carried
+> no `sal/kv_groups.py`. Then `3479849`, "Merge branch 'main' into
+> release-0.8.1", brought `main` onto the release branch, and with it
+> `021bd61`, the commit that adds that module. The wheel was rebuilt
+> afterwards from `22a8864`. Since `pyproject.toml` declares
+> `packages = ["sal"]`, the rebuild ships the module, and the `v0.8.1` tag,
+> `release-0.8.1` and `main` now share one tree.
+>
+> So no statement here was wrong when it was written, and the release still
+> ends up carrying surface the statement rules out. **What failed is that
+> merging `main` into a release branch is exactly the thing "cut from the tag,
+> not from main" exists to prevent, and nothing checked the branch again
+> afterwards.** The `release-*` CI practice is about where a branch starts; it
+> says nothing about what is merged into it later.
+>
+> `sal.kv_groups` is therefore **released public surface as of 0.8.1**, not of
+> some later version. It stays: this project does not quietly unship
+> something a user may already be importing.
+>
+> **What the module is, and where the boundary sits.** `sal.kv_groups`
+> *measures and plans*: `head_counts`, `kv_group_map`, `KVGroupMap.plan` and
+> `nearest_aligned` report which key/value head serves which query head,
+> whether a proposed selection falls on whole groups, and the nearest
+> selection that does. It removes nothing. Group-aware *slicing* is not in
+> this package and is not planned for it. `slice_heads()` still refuses
+> grouped-query attention, and that refusal is correct.
+>
+> No figure, threshold or measurement in this file changes, and the sentence
+> this note supersedes is quoted above so the correction can be audited.
+
+That is the house practice `.github/workflows/ci.yml` records from v0.7.1, and
+it runs on `release-*` for exactly this.
+
+- **New public module: `sal.kv_groups`** — the query-to-KV-group mapping, for
+  grouped-query architectures. `head_counts(model_or_config)` reads the query
+  and key/value head counts; `kv_group_map(model_or_config)` returns a
+  `KVGroupMap` whose `plan(keep_q_heads)` reports whether a selection falls on
+  whole KV groups and `nearest_aligned(keep_q_heads)` reports the nearest
+  selection that does. **It measures and plans; it removes nothing.**
+  Group-aware slicing is not in this package. `slice_heads()` continues to
+  refuse grouped-query models, and its error now points here for the planning
+  half.
+
+  Listed late: this module shipped in 0.8.1 and was described in this file as
+  deliberately absent from it. See the correction note above.
 
 - **An internal operations document was in this repository and in the
   published 0.8.0 sdist.** `SAL_LICENSE_OPERATIONS.md`, 447 lines titled

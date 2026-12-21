@@ -1080,12 +1080,31 @@ its own published figures. Nothing measured depends on these.
 ### v0.8.1: the llama-family slicing fix, and the artifact CI builds
 
 **Scope, fixed before the branch was cut.** A patch release carries the
-defect fix and the items already declared for v0.8.1, nothing else. It is cut
-from the `v0.8.0` tag, not from `main`: `main` carries a new public module
-(`sal/kv_groups.py`) and the docstring change that references it, and new
-surface does not ship in a patch. `.github/workflows/ci.yml` records the same
-practice from v0.7.1, where main held pruners the patch must not ship, and
-runs on `release-*` for exactly this.
+defect fix and the items already declared for v0.8.1, nothing else.
+
+**Correction, 2026-12-21: 0.8.1 also shipped `sal.kv_groups`; this paragraph
+said otherwise.** It read: *"It is cut from the `v0.8.0` tag, not from `main`:
+`main` carries a new public module (`sal/kv_groups.py`) and the docstring
+change that references it, and new surface does not ship in a patch."*
+
+**The cut was as described. A later merge widened it.** `release-0.8.1` was
+cut from `v0.8.0`, and the first wheel built from it, at `8e26f87`, carried no
+`sal/kv_groups.py`. Then `3479849`, "Merge branch 'main' into release-0.8.1",
+brought `main` onto the branch with `021bd61`, the commit adding that module,
+and the wheel was rebuilt from `22a8864` afterwards. With
+`packages = ["sal"]`, the rebuild ships it.
+
+**The lesson is about the merge, not the cut.** Merging `main` into a release
+branch is the thing "cut from the tag, not from main" exists to prevent, and
+nothing re-checked the branch's surface afterwards. The `release-*` CI
+practice from v0.7.1 governs where a branch starts; it says nothing about what
+is merged into it later, and that gap is what this release found.
+
+The module stays released: a user may already import it, and this project does
+not unship public surface to make an old note true. `sal.kv_groups` **measures
+and plans** — the query-to-group mapping, whether a selection falls on whole
+groups, and the nearest one that does — and removes nothing; group-aware
+slicing is not in this package.
 
 1. **`slice_heads()` on a llama-family model raised on its first forward.**
    The reason this release exists. Llama-style attention reshapes the
