@@ -445,6 +445,23 @@ def _verify_against(sliced, reference, batch, atol: float, rtol: float = None):
     scale = reference.float().abs().max().item()
     threshold = atol + rtol * scale
     if diff > threshold:
+        # **At reduced precision, say so instead of blaming the architecture.**
+        # Measured on a 7B decoder loaded in bfloat16: a slice that reads
+        # exactly 0.0 against the same masked reference in float64 and in
+        # float32 reads 0.85 against a 2.09e-04 threshold in bfloat16, which
+        # is rounding accumulated over 28 layers and not head bookkeeping.
+        # Telling that caller to report the model type sends a correct slice
+        # and a working architecture to the issue tracker.
+        if reference.dtype in (torch.bfloat16, torch.float16):
+            raise SlicingError(
+                f"Sliced model does not match the masked model (max abs diff {diff:.3g} > "
+                f"{threshold:.3g}, reference scale {scale:.3g}). The model computed in "
+                f"{reference.dtype}, and at reduced precision rounding alone can exceed "
+                "this threshold on a slice that is correct: verify the same slice with "
+                "the model loaded in float32, or compare in float64 yourself, or slice "
+                "without passing verify_input. If it also fails in float32, the head "
+                "bookkeeping for this architecture is probably not handled; please "
+                "report the model type.")
         raise SlicingError(
             f"Sliced model does not match the masked model (max abs diff {diff:.3g} > "
             f"{threshold:.3g}, reference scale {scale:.3g}). The head bookkeeping for "
