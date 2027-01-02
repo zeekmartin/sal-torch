@@ -1,5 +1,41 @@
 # Changelog
 
+## [Unreleased]
+
+### Known limitation: slicing verification at reduced precision
+
+**A correct slice can be refused when the model is loaded in bfloat16 or
+float16, and the refusal used to blame the architecture.** `slice_heads()`
+compares the sliced model against the equivalent masked model when you pass
+`verify_input`, and refuses beyond `atol + rtol * max|reference|`. At reduced
+precision, rounding accumulated across a deep decoder can exceed that
+threshold on its own.
+
+Measured on a 7B grouped-query decoder, 28 layers, on one MI250X GCD: the
+same slice of the same model read **exactly 0.0** against its masked
+reference in float64 and **0.0** in float32, and **0.85 against a 2.09e-04
+threshold** in bfloat16, with the head bookkeeping verified correct by both
+full-precision arms and by a wrong-group control that refused at 41418x
+threshold or more. The threshold itself is unchanged and no verification
+logic changed in this entry.
+
+**What changed is the message.** When the reference computed in bfloat16 or
+float16, the refusal now names that precision, says that rounding alone can
+produce it on a slice that is correct, and tells the caller to verify the
+same slice with the model loaded in float32, to compare in float64
+themselves, or to slice without passing `verify_input` — and points at the
+head bookkeeping only as the case where it **also** fails in float32. The
+full-precision message is unchanged.
+
+**What is NOT decided**: what verification should do for a reduced-precision
+load. Widening the threshold by dtype would weaken the check exactly where
+a real fault is hardest to see, and the project has no measured floor for
+bfloat16 slicing deviation to widen it against (cardinal rule 13). Choosing
+that behaviour, against its own registered measurement, is a next-release
+item. Until then, **verify a bfloat16 or float16 model by loading it in
+float32**; a refusal in that precision does not mean the slice is wrong, and
+a pass there does not bound the deviation a bfloat16 deployment will see.
+
 ## [0.8.1]: tagged 2026-12-16
 
 A patch release with one defect behind it and the rest of the v0.8.1 items

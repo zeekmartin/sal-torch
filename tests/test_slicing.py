@@ -1,5 +1,6 @@
 """Tests for head slicing (CPU, tiny model fixture)."""
 import io
+import re
 
 import pytest
 import torch
@@ -383,3 +384,54 @@ def test_the_dtype_is_read_from_the_REFERENCE_not_the_comparison():
                           atol=1e-5)
     # 1e-5 + 1e-5*23.053 = 2.4053e-04, the strict float64 threshold.
     assert "0.000241" in str(e.value) or "2.41e-04" in str(e.value), str(e.value)
+
+
+def test_a_REDUCED_PRECISION_refusal_names_the_precision_not_the_architecture():
+    """**A correct slice in bfloat16 must not be sent to the issue tracker.**
+
+    Measured on a 7B grouped-query decoder loaded in bfloat16: the same
+    slice of the same model read exactly 0.0 against its masked reference
+    in float64 and 0.0 in float32, and 0.85 against a 2.09e-04 threshold in
+    bfloat16 -- rounding accumulated over 28 layers, with the head
+    bookkeeping provably right. The old message told that caller the
+    architecture was probably unhandled and asked for a bug report.
+
+    So the refusal now names the precision it computed in, says rounding
+    alone can do this, and gives the caller the three things that actually
+    separate the two cases. It still ends by pointing at the bookkeeping,
+    because a float32 run that also fails IS that case.
+    """
+    for dtype in (torch.bfloat16, torch.float16):
+        with pytest.raises(SlicingError) as e:
+            _verify(0.85, scale=19.9, dtype=dtype)
+        msg = str(e.value)
+        assert str(dtype) in msg, msg
+        assert "reduced precision" in msg
+        assert "rounding alone" in msg
+        assert "loaded in float32" in msg
+        assert "compare in float64" in msg
+        assert "without passing verify_input" in msg
+        # **The numbers are still there, and still the shipped arithmetic.**
+        # Not asserted as "0.85": in bfloat16 the fixture's own reference
+        # cannot hold 19.9 + 0.85 and the shipped comparison reads 0.875,
+        # which is the rounding this message exists to explain, arriving in
+        # the test's own setup. The contract is that both figures survive
+        # into the text where a reader and a parser expect them.
+        assert re.search(r"max abs diff [0-9.e+-]+ > [0-9.e+-]+, "
+                         r"reference scale [0-9.e+-]+\)", msg), msg
+        # And the bookkeeping is named as the OTHER case, conditionally.
+        assert "If it also fails in float32" in msg
+
+
+def test_a_FULL_PRECISION_refusal_is_UNCHANGED():
+    """The new branch is reached on the reference's dtype and nowhere else.
+    A float32 or float64 mismatch of this size is the bookkeeping case, and
+    its message must not start hedging about rounding."""
+    for dtype in (torch.float32, torch.float64):
+        with pytest.raises(SlicingError) as e:
+            _verify(0.85, scale=19.9, dtype=dtype)
+        msg = str(e.value)
+        assert "reduced precision" not in msg
+        assert msg.endswith("please report the model type.")
+        # float32 and float64 hold the figure exactly, so here it IS 0.85.
+        assert "max abs diff 0.85 >" in msg
